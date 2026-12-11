@@ -54,6 +54,17 @@ bun run dev
 
 Aplikasi berjalan di [http://localhost:3000](http://localhost:3000).
 
+## Login SSO lewat GezyLogin
+
+Selain login email + password, guru/admin bisa masuk dengan satu akun
+GezyLogin yang sama seperti GezyCBT: tombol **"Masuk dengan GezyLogin"**
+di halaman `/login` (OAuth2 Authorization Code + PKCE S256, klien
+public — tanpa client secret). Salin `.env.example` ke `.env` dan isi
+`GEZYLOGIN_BASE_URL` (`https://sso.pakgun.web.id`),
+`GEZYLOGIN_CLIENT_ID` (`gezyteach`), dan `GEZYTEACH_PUBLIC_URL`.
+Penjelasan lengkap, alur, pemetaan NIP/peran, dan cara mengaktifkan di
+Panel Admin GezyLogin ada di [`docs/sso-gezylogin.md`](./docs/sso-gezylogin.md).
+
 ## Struktur Proyek
 
 ```

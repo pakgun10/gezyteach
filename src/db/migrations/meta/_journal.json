@@ -71,6 +71,13 @@
       "when": 1792996610806,
       "tag": "0009_activity_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795660844000,
+      "tag": "0010_sso_states",
+      "breakpoints": true
     }
   ]
 }

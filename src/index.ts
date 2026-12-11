@@ -21,6 +21,7 @@ import { scoresRoutes } from "./routes/scores.tsx";
 import { studentAuthRoutes } from "./routes/student-auth.tsx";
 import { studentPortalRoutes } from "./routes/student-portal.tsx";
 import { studentsRoutes } from "./routes/students.tsx";
+import { ssoRoutes } from "./routes/sso.tsx";
 
 const app = new Hono();
 
@@ -31,6 +32,12 @@ app.use("/templates/*", serveStatic({ root: "./" }));
 app.get("/", (c) => c.redirect("/app"));
 
 app.route("/", authRoutes);
+
+// Rute SSO dipasang SEBELUM app.use("/api/*", requireAuth) di bawah:
+// /api/v1/auth/sso/start harus bisa dijangkau tanpa sesi Teach (pengguna
+// justru sedang mau login). Kalau dipasang sesudahnya, middleware itu
+// akan mengalihkannya ke /login dan SSO tidak pernah jalan.
+app.route("/", ssoRoutes);
 
 app.use("/app/*", requireAuth);
 app.use("/api/*", requireAuth);

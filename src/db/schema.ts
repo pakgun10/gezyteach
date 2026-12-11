@@ -84,6 +84,34 @@ export const sessions = sqliteTable("sessions", {
 });
 
 /**
+ * Status login SSO GezyLogin yang sedang berjalan (sekali pakai).
+ * Satu baris = satu kali klik "Masuk dengan GezyLogin": `state` dibuat
+ * acak dan disimpan di sini (bukan di cookie browser), bersama PKCE
+ * `code_verifier` yang nanti dipakai menukar authorization code.
+ * Baris dihapus begitu callback diproses (berhasil atau gagal), dan
+ * kedaluwarsa setelah 10 menit — sama dengan masa berlaku authorization
+ * code di GezyLogin. Verifier disimpan di DB server (SQLite lokal,
+ * sama tingkat kepercayaannya dengan tabel `sessions` yang menyimpan
+ * token sesi mentah) dan tidak pernah dikirim ke browser.
+ */
+export const ssoStates = sqliteTable(
+  "sso_states",
+  {
+    /** Nilai `state` acak (43 karakter base64url). Kunci pencariannya. */
+    state: text("state").primaryKey(),
+    /** PKCE `code_verifier` (43 karakter). Dipakai di POST /oauth/token. */
+    codeVerifier: text("code_verifier").notNull(),
+    /** `audience` dari Portal (`staff`/`participant`), bila ada. */
+    audience: text("audience"),
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at")
+      .notNull()
+      .default(sql`(unixepoch('now') * 1000)`),
+  },
+  (table) => [index("sso_states_expires_idx").on(table.expiresAt)],
+);
+
+/**
  * Kelas sekolah. Data bersama, bisa dilihat & dipakai oleh semua guru
  * (bukan milik eksklusif satu guru), karena satu kelas biasanya diajar oleh
  * beberapa guru mapel berbeda.
