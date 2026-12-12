@@ -255,7 +255,22 @@ async function main() {
   const { drizzle } = await import("drizzle-orm/bun-sqlite");
   const schema = await import("../src/db/schema");
 
-  const sqlite = new Database(databaseUrl, { create: false });
+  // Jangan pakai { create: false } sendirian: di Bun 1.3.x (VPS) itu
+  // menghasilkan flag buka yang tidak valid -> SQLITE_MISUSE
+  // ("bad parameter or other API misuse") bahkan untuk SELECT.
+  // Cek keberadaan file sendiri, lalu buka seperti aplikasi
+  // ({ create: true }); file sudah ada jadi tidak membuat DB kosong.
+  if (databaseUrl !== ":memory:") {
+    const { existsSync } = await import("node:fs");
+    if (!existsSync(databaseUrl)) {
+      throw new Error(
+        `Database tidak ditemukan di "${databaseUrl}". ` +
+          `Jalankan skrip ini dari folder repo GezyTeach, ` +
+          `atau periksa DATABASE_URL di .env.`,
+      );
+    }
+  }
+  const sqlite = new Database(databaseUrl, { create: true });
   sqlite.exec("PRAGMA foreign_keys = ON;");
   const dbx = drizzle(sqlite, { schema });
 
@@ -281,6 +296,7 @@ if (import.meta.main) {
     console.error(
       `Gagal: ${e instanceof Error ? e.message : "kesalahan tidak dikenal"}`,
     );
+    if (e instanceof Error && e.stack) console.error(e.stack);
     process.exit(1);
   });
 }

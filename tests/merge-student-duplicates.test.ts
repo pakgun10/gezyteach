@@ -8,7 +8,7 @@
  * (harus dilewati), dan pasangan ambigu (tidak boleh ditebak).
  */
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -238,5 +238,19 @@ describe("penggabungan siswa ganda", () => {
     expect(out).toContain(".bak-merge-");
     const backups = readdirSync(tmpDir).filter((f) => f.includes(".bak-merge-"));
     expect(backups.length).toBeGreaterThan(0);
+  });
+
+  test("CLI dengan DB tidak ada: gagal jelas, tidak membuat DB kosong", async () => {
+    const missing = join(tmpDir, "tidak-ada.db");
+    const proc = Bun.spawnSync(
+      ["bun", "run", "scripts/merge-student-duplicates.ts"],
+      {
+        cwd: repoRoot,
+        env: { ...process.env, DATABASE_URL: missing },
+      },
+    );
+    expect(proc.exitCode).not.toBe(0);
+    expect(proc.stderr.toString()).toContain("Database tidak ditemukan");
+    expect(existsSync(missing)).toBe(false);
   });
 });
