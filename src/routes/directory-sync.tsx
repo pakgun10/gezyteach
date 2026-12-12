@@ -92,7 +92,7 @@ function SyncPage({
             <input type="checkbox" name="dry_run" value="1" />
             Simulasi saja (dry-run, tidak menulis apa pun)
           </label>
-          <button type="submit" class="btn-submit" disabled={!secretConfigured}>
+          <button type="submit" class="gt-btn-primary px-4 py-2 text-sm" disabled={!secretConfigured}>
             Sinkronisasi sekarang
           </button>
         </form>
