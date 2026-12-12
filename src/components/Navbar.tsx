@@ -1,22 +1,38 @@
 import type { FC } from "hono/jsx";
 import type { SessionUser } from "../services/auth.service";
-import { Icon, NAV_ITEMS } from "./Brand";
+import { Icon, NAV_ITEMS, type IconName } from "./Brand";
 
-/** Navigasi bawah untuk HP. Di desktop digantikan Sidebar. */
+type BottomItem = { key: string; label: string; href: string; icon: IconName };
+
+/**
+ * Navigasi bawah untuk HP. Di desktop digantikan Sidebar.
+ * Admin mendapat satu item "Administrasi" (membuka landing /app/admin
+ * berisi 5 submenu), menggantikan item Sinkronisasi yang lama supaya
+ * bottombar tetap ringkas. Guru tidak melihatnya sama sekali.
+ */
 export const Navbar: FC<{ active?: string; user: SessionUser }> = ({
   active,
   user,
 }) => {
-  const items = NAV_ITEMS.filter(
-    (item) =>
-      (item.key !== "students" && item.key !== "sync") ||
-      user.role === "admin",
-  );
+  const items: BottomItem[] = NAV_ITEMS.filter(
+    (item) => item.key !== "students" || user.role === "admin",
+  ).map((item) => ({ ...item }));
+  if (user.role === "admin") {
+    items.push({
+      key: "admin",
+      label: "Administrasi",
+      href: "/app/admin",
+      icon: "shield",
+    });
+  }
   return (
     <nav class="gt-bottomnav fixed bottom-0 inset-x-0 z-20 lg:hidden" hx-boost="true">
       <ul class="flex overflow-x-auto no-scrollbar">
         {items.map((item) => {
-          const isActive = active === item.key;
+          const isActive =
+            item.key === "admin"
+              ? active === "admin" || (active?.startsWith("admin-") ?? false)
+              : active === item.key;
           return (
             <li class="flex-1 min-w-16">
               <a

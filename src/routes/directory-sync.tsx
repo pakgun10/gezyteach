@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { AdminHeader } from "../components/AdminHeader";
 import { Alert } from "../components/Alert";
 import { Layout } from "../components/Layout";
 import type { SessionUser } from "../services/auth.service";
@@ -135,17 +136,15 @@ function SyncPage({
 }) {
   const last = runs[0];
   return (
-    <Layout title="Sinkronisasi Data" user={currentUser} activeNav="sync">
-      <div class="flex items-center gap-2 mb-4">
-        <a href="/app" class="gt-subtle">
-          ‹
-        </a>
-        <h1 class="text-xl font-semibold">Sinkronisasi Data</h1>
-      </div>
+    <Layout title="Sinkronisasi Data" user={currentUser} activeNav="admin-sync">
+      <AdminHeader
+        title="Sinkronisasi"
+        subtitle="Data master dari Directory GezyLogin, satu arah dan pusat yang menang."
+      />
 
       {success && report ? (
-        <div class="gt-card p-4 mb-4">
-          <h2 class="font-medium mb-3">{success}</h2>
+        <div class="gt-card p-5 mb-4">
+          <h2 class="text-lg font-semibold mb-3">{success}</h2>
           <div class="overflow-x-auto">
             <CountsTable counts={report} />
           </div>
@@ -155,8 +154,8 @@ function SyncPage({
       )}
       {error && <Alert variant="error">{error}</Alert>}
 
-      <div class="gt-card p-4 mb-4">
-        <h2 class="font-medium mb-2">Data master dari GezyLogin</h2>
+      <div class="gt-card p-5 mb-4">
+        <h2 class="text-lg font-semibold mb-2">Data master dari GezyLogin</h2>
         <p class="text-sm text-slate-600 dark:text-slate-300">
           Menarik pengguna (guru), periode, mapel, kelas, siswa, dan
           penugasan guru dari Directory GezyLogin. Satu arah, pusat yang
@@ -217,8 +216,8 @@ function SyncPage({
         )}
       </div>
 
-      <div class="gt-card p-4">
-        <h2 class="font-medium mb-3">Riwayat sinkronisasi</h2>
+      <div class="gt-card p-5">
+        <h2 class="text-lg font-semibold mb-3">Riwayat sinkronisasi</h2>
         {runs.length === 0 ? (
           <p class="text-sm text-slate-500">Belum pernah sinkronisasi.</p>
         ) : (

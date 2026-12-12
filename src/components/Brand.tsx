@@ -17,7 +17,50 @@ export const NAV_ITEMS = [
   { key: "students", label: "Siswa", href: "/app/students", icon: "students" },
   { key: "scores", label: "Nilai", href: "/app/scores", icon: "chart" },
   { key: "resources", label: "Perangkat", href: "/app/resources", icon: "folder" },
-  { key: "sync", label: "Sinkronisasi", href: "/app/admin/sync", icon: "refresh" },
+] as const;
+
+/**
+ * Submenu Administrasi (khusus admin, urutan dari Pak Gun 12 Des 2026).
+ * Di sidebar desktop tampil sebagai grup submenu; di HP jadi satu item
+ * "Administrasi" di bottombar yang membuka landing /app/admin.
+ * Kunci aktifnya "admin-<key>" supaya tidak bentrok menu utama.
+ */
+export const ADMIN_ITEMS = [
+  {
+    key: "admin-school",
+    label: "Data Sekolah",
+    href: "/app/admin/school",
+    icon: "school",
+    description: "Identitas sekolah, kepala sekolah, default laporan",
+  },
+  {
+    key: "admin-users",
+    label: "Kelola User",
+    href: "/app/admin/users",
+    icon: "students",
+    description: "Tambah, edit, atau hapus akun guru",
+  },
+  {
+    key: "admin-sync",
+    label: "Sinkronisasi",
+    href: "/app/admin/sync",
+    icon: "refresh",
+    description: "Data master dari Directory GezyLogin",
+  },
+  {
+    key: "admin-logs",
+    label: "Log Aktivitas",
+    href: "/app/admin/logs",
+    icon: "list",
+    description: "Riwayat login dan perubahan data",
+  },
+  {
+    key: "admin-backup",
+    label: "Backup & Restore",
+    href: "/app/admin/backup",
+    icon: "database",
+    description: "Unduh atau pulihkan seluruh data",
+  },
 ] as const;
 
 export type IconName =
@@ -32,7 +75,15 @@ export type IconName =
   | "clock"
   | "book"
   | "arrow"
-  | "refresh";
+  | "refresh"
+  | "shield"
+  | "school"
+  | "list"
+  | "database"
+  | "login"
+  | "logout"
+  | "key"
+  | "chevron-down";
 
 const PATHS: Record<IconName, string> = {
   home: "M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9.5 20v-5.5h5V20",
@@ -52,6 +103,15 @@ const PATHS: Record<IconName, string> = {
     "M12 6.5C10 5 7 4.5 4 4.5v15c3 0 6 .5 8 2 2-1.5 5-2 8-2v-15c-3 0-6 .5-8 2zM12 6.5v15",
   arrow: "M4.5 12h15M13.5 6l6 6-6 6",
   refresh: "M20 12a8 8 0 1 1-2.3-5.6M20 3.5V8h-4.5",
+  shield: "M12 3l7 2.8V11c0 4.6-3 7.7-7 9.5C8 18.7 5 15.6 5 11V5.8zM9 11.8l2.2 2.2L15.5 9.5",
+  school: "M3 21h18M5.5 21V10.5M18.5 21V10.5M12 3.5 21 10H3zM10 21v-4.5h4V21M12 7.2h.01",
+  list: "M8.5 6H21M8.5 12H21M8.5 18H21M3.8 6h.01M3.8 12h.01M3.8 18h.01",
+  database:
+    "M12 3c4.97 0 9 1.12 9 2.5S16.97 8 12 8 3 6.88 3 5.5 7.03 3 12 3zM3 5.5v13C3 19.88 7.03 21 12 21s9-1.12 9-2.5v-13M3 12c0 1.38 4.03 2.5 9 2.5s9-1.12 9-2.5",
+  login: "M10 17l5-5-5-5M15 12H3.5M13 4.5h5.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H13",
+  logout: "M14 17l-5-5 5-5M9 12h11.5M11 4.5H5.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H11",
+  key: "M12.5 16a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM11.2 12.8 20 4M16.8 7.2l2.7 2.7M14.2 9.8l2.2 2.2",
+  "chevron-down": "M6 9.5l6 6 6-6",
 };
 
 export const Icon: FC<{ name: IconName; class?: string }> = ({

@@ -7,7 +7,7 @@ import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
 
 // Naikkan versi ini setiap kali aset CSS berubah agar cache CDN/browser tidak
 // menampilkan stylesheet lama setelah deploy.
-const STATIC_ASSET_VERSION = "20261026-1";
+const STATIC_ASSET_VERSION = "20261212-1";
 
 type LayoutProps = {
   title: string;

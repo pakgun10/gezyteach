@@ -42,6 +42,7 @@ app.route("/", ssoRoutes);
 
 app.use("/app/*", requireAuth);
 app.use("/api/*", requireAuth);
+app.use("/app/admin", requireAdmin);
 app.use("/app/admin/*", requireAdmin);
 app.use("/api/v1/admin/*", requireAdmin);
 app.use("/app/students", requireAdmin);

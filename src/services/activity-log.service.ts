@@ -1,6 +1,7 @@
-import { and, count, desc, eq, like, or } from "drizzle-orm";
+import { and, count, eq, gte, inArray, like, or } from "drizzle-orm";
 import { db } from "../db";
 import { activityLogs } from "../db/schema";
+import { logCategoryActions } from "../utils/admin-ui";
 import type { SessionUser } from "./auth.service";
 
 /**
@@ -97,6 +98,10 @@ export async function logForUser(
 export type ActivityLogFilters = {
   q?: string;
   role?: string;
+  /** Kunci kategori pil filter (lihat LOG_CATEGORIES di utils/admin-ui). */
+  category?: string;
+  /** Rentang hari terakhir; null/undefined = semua waktu. */
+  rangeDays?: number | null;
 };
 
 export type ActivityLogPagination = {
@@ -110,12 +115,7 @@ function sanitizeSearch(q: string): string {
   return q.replace(/[%_]/g, "");
 }
 
-export async function listActivityLogsPage(
-  filters: ActivityLogFilters,
-  pagination: ActivityLogPagination,
-) {
-  const pageSize = Math.min(Math.max(Math.trunc(pagination.pageSize) || 25, 1), 100);
-  const requestedPage = Math.max(Math.trunc(pagination.page) || 1, 1);
+function buildLogWhere(filters: ActivityLogFilters) {
   const conditions = [];
   const q = sanitizeSearch(filters.q?.trim() ?? "");
   if (q) {
@@ -131,7 +131,27 @@ export async function listActivityLogsPage(
   if (filters.role === "admin" || filters.role === "guru") {
     conditions.push(eq(activityLogs.userRole, filters.role));
   }
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const actions = filters.category
+    ? logCategoryActions(filters.category)
+    : null;
+  if (actions && actions.length > 0) {
+    conditions.push(inArray(activityLogs.action, actions));
+  }
+  if (filters.rangeDays != null && filters.rangeDays > 0) {
+    conditions.push(
+      gte(activityLogs.createdAt, Date.now() - filters.rangeDays * 86_400_000),
+    );
+  }
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+export async function listActivityLogsPage(
+  filters: ActivityLogFilters,
+  pagination: ActivityLogPagination,
+) {
+  const pageSize = Math.min(Math.max(Math.trunc(pagination.pageSize) || 25, 1), 100);
+  const requestedPage = Math.max(Math.trunc(pagination.page) || 1, 1);
+  const where = buildLogWhere(filters);
 
   const [totalRow] = await db
     .select({ total: count() })
@@ -148,6 +168,31 @@ export async function listActivityLogsPage(
   });
 
   return { logs, pagination: { page, pageSize, total, totalPages } };
+}
+
+/** Batas baris ekspor CSV log, supaya unduhan tidak tak berujung. */
+export const LOG_EXPORT_LIMIT = 10_000;
+
+/** Seluruh log yang cocok filter aktif, untuk ekspor CSV (terbaru dulu). */
+export async function listActivityLogsForExport(filters: ActivityLogFilters) {
+  return db.query.activityLogs.findMany({
+    where: buildLogWhere(filters),
+    orderBy: (l, { desc: descFn }) => [descFn(l.createdAt), descFn(l.id)],
+    limit: LOG_EXPORT_LIMIT,
+  });
+}
+
+/**
+ * Waktu unduh backup terakhir, diturunkan dari log aksi backup_data
+ * terbaru. Null bila belum pernah (atau lognya sudah ter-restore hilang).
+ */
+export async function lastBackupAt(): Promise<number | null> {
+  const row = await db.query.activityLogs.findFirst({
+    where: eq(activityLogs.action, "backup_data"),
+    orderBy: (l, { desc: descFn }) => [descFn(l.createdAt), descFn(l.id)],
+    columns: { createdAt: true },
+  });
+  return row?.createdAt ?? null;
 }
 
 export function formatLogTime(createdAtMs: number): string {

@@ -779,6 +779,211 @@
         text-align: center;
     }
 
+    /* Atur ulang UI Administrasi + Profil (mockup Pak Gun 12 Des 2026).
+       Semua memakai variabel tema supaya mode terang tetap bagus. */
+
+    /* Pil filter (Kelola User, Log Aktivitas) */
+    .gt-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        border-radius: 9999px;
+        border: 1px solid rgb(var(--gt-border));
+        background-color: rgb(var(--gt-surface));
+        color: rgb(var(--gt-text-muted));
+        padding: 0.5rem 0.95rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        white-space: nowrap;
+        transition:
+            border-color 0.2s ease,
+            color 0.2s ease,
+            background-color 0.2s ease;
+    }
+    .gt-pill:hover {
+        border-color: rgb(var(--gt-accent) / 0.6);
+        color: rgb(var(--gt-text));
+    }
+    .gt-pill-active {
+        border-color: rgb(var(--gt-accent));
+        background-color: rgb(var(--gt-accent-soft));
+        color: rgb(var(--gt-text));
+        font-weight: 600;
+    }
+    .dark .gt-pill-active {
+        background-color: rgb(var(--gt-accent) / 0.18);
+        color: rgb(224 231 255);
+    }
+
+    /* Tombol outline kecil (Edit, …, Ekspor CSV) */
+    .gt-btn-outline {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.375rem;
+        border-radius: 0.75rem;
+        border: 1px solid rgb(var(--gt-border));
+        background-color: rgb(var(--gt-surface));
+        color: rgb(var(--gt-text));
+        padding: 0.5rem 0.95rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        transition:
+            border-color 0.2s ease,
+            background-color 0.2s ease;
+    }
+    .gt-btn-outline:hover {
+        border-color: rgb(var(--gt-accent) / 0.6);
+        background-color: rgb(var(--gt-border-soft) / 0.6);
+    }
+    .dark .gt-btn-outline:hover {
+        background-color: rgb(255 255 255 / 0.06);
+    }
+
+    /* Dialog native (Tambah/Edit/Reset user) */
+    .gt-dialog {
+        width: min(92vw, 30rem);
+        margin: auto;
+        border: 1px solid rgb(var(--gt-border) / 0.8);
+        border-radius: 1.25rem;
+        background-color: rgb(var(--gt-surface));
+        color: rgb(var(--gt-text));
+        padding: 1.25rem;
+        box-shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
+    }
+    .gt-dialog::backdrop {
+        background-color: rgba(2, 6, 23, 0.55);
+        backdrop-filter: blur(2px);
+    }
+
+    /* Menu "…" per baris user (diposisikan JS, fixed) */
+    .gt-menu {
+        position: fixed;
+        z-index: 40;
+        min-width: 13rem;
+        border: 1px solid rgb(var(--gt-border) / 0.8);
+        border-radius: 0.9rem;
+        background-color: rgb(var(--gt-surface));
+        color: rgb(var(--gt-text));
+        padding: 0.375rem;
+        box-shadow: 0 16px 40px rgba(2, 6, 23, 0.3);
+    }
+    .gt-menu[hidden] {
+        display: none;
+    }
+    .gt-menu-item {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border-radius: 0.6rem;
+        padding: 0.55rem 0.75rem;
+        font-size: 0.9rem;
+    }
+    .gt-menu-item:hover {
+        background-color: rgb(var(--gt-border-soft) / 0.7);
+    }
+    .dark .gt-menu-item:hover {
+        background-color: rgb(255 255 255 / 0.06);
+    }
+    .gt-menu-item-danger {
+        color: rgb(220 38 38);
+    }
+    .dark .gt-menu-item-danger {
+        color: rgb(248 113 113);
+    }
+    .gt-menu-separator {
+        border-top: 1px solid rgb(var(--gt-border) / 0.7);
+        margin: 0.375rem 0;
+    }
+
+    /* Ubin statistik Backup */
+    .gt-stat-tile {
+        border: 1px solid rgb(var(--gt-border) / 0.7);
+        border-radius: 0.9rem;
+        background-color: rgb(var(--gt-bg) / 0.55);
+        padding: 0.8rem 0.95rem;
+        min-width: 0;
+    }
+    .dark .gt-stat-tile {
+        background-color: rgb(2 6 23 / 0.45);
+        border-color: rgb(255 255 255 / 0.08);
+    }
+
+    /* Kartu zona berbahaya Restore */
+    .gt-danger-card {
+        border: 1px solid rgb(244 63 94 / 0.45);
+        border-radius: 1.25rem;
+        background-color: rgb(255 241 242 / 0.65);
+        color: rgb(var(--gt-text));
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+    }
+    .dark .gt-danger-card {
+        background-color: rgb(76 5 25 / 0.35);
+        border-color: rgb(244 63 94 / 0.4);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    /* Area tarik berkas restore */
+    .gt-dropzone {
+        border: 1.5px dashed rgb(var(--gt-border));
+        border-radius: 0.9rem;
+        padding: 1.4rem 1rem;
+        text-align: center;
+        cursor: pointer;
+        transition:
+            border-color 0.2s ease,
+            background-color 0.2s ease;
+    }
+    .gt-dropzone:hover,
+    .gt-dropzone-dragging {
+        border-color: rgb(var(--gt-accent));
+        background-color: rgb(var(--gt-accent-soft) / 0.5);
+    }
+    .dark .gt-dropzone:hover,
+    .dark .gt-dropzone-dragging {
+        background-color: rgb(var(--gt-accent) / 0.12);
+    }
+
+    /* Tombol utama nonaktif (gerbang RESTORE) */
+    .gt-btn-primary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        filter: grayscale(0.4);
+        box-shadow: none;
+    }
+
+    /* Meter kekuatan kata sandi Profil */
+    .gt-strength-track {
+        height: 0.375rem;
+        border-radius: 9999px;
+        background-color: rgb(var(--gt-border) / 0.7);
+        overflow: hidden;
+    }
+    .gt-strength-bar {
+        height: 100%;
+        width: 0;
+        border-radius: 9999px;
+        background-color: rgb(245 158 11);
+        transition:
+            width 0.25s ease,
+            background-color 0.25s ease;
+    }
+
+    /* Pil ikon jenis aksi Log Aktivitas */
+    .gt-log-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.6rem;
+        height: 1.7rem;
+        border-radius: 9999px;
+        flex-shrink: 0;
+    }
+    .gt-log-icon svg {
+        width: 1rem;
+        height: 1rem;
+    }
+
     @media print {
         @page {
             size: A4 landscape;

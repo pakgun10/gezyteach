@@ -1,10 +1,17 @@
 /**
  * Escape satu nilai untuk kolom CSV: bungkus dengan tanda kutip jika
- * mengandung koma, tanda kutip, atau baris baru.
+ * mengandung koma, tanda kutip, atau baris baru. Sel teks yang diawali
+ * =, +, -, @ (atau tab/CR di depannya) diberi awalan apostrof supaya
+ * spreadsheet tidak mengeksekusinya sebagai rumus (formula injection) —
+ * nama/detail log berasal dari ketikan pengguna. Angka murni tidak
+ * diubah, jadi nilai negatif tetap angka.
  */
-function escapeCsvValue(value: string | number): string {
-  const str = String(value);
-  if (/[",\n]/.test(str)) {
+export function escapeCsvValue(value: string | number): string {
+  let str = String(value);
+  if (typeof value === "string" && /^[\t\r]*[=+\-@]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { AdminHeader } from "../components/AdminHeader";
 import { Alert } from "../components/Alert";
 import { Layout } from "../components/Layout";
 import type { SessionUser } from "../services/auth.service";
@@ -23,26 +24,20 @@ type SchoolPageProps = {
 
 function SchoolPage({ user, profile, error, success }: SchoolPageProps) {
   return (
-    <Layout title="Data Sekolah" user={user}>
-      <div class="flex items-center gap-2 mb-4">
-        <a href="/app/profile" class="gt-subtle">
-          ‹
-        </a>
-        <h1 class="text-xl font-semibold">Data Sekolah</h1>
-      </div>
-
-      <p class="gt-muted text-sm mb-4">
-        Data ini dipakai otomatis pada header dan bagian tanda tangan laporan.
-      </p>
+    <Layout title="Data Sekolah" user={user} activeNav="admin-school">
+      <AdminHeader
+        title="Data Sekolah"
+        subtitle="Identitas sekolah, kepala sekolah, dan default laporan. Data ini dipakai otomatis pada header dan bagian tanda tangan laporan."
+      />
 
       {success && <Alert variant="success">Data sekolah berhasil disimpan.</Alert>}
       {error === "school_name_required" && (
         <Alert variant="error">Nama sekolah wajib diisi.</Alert>
       )}
 
-      <form method="post" action="/app/admin/school" class="gt-card p-4 space-y-4">
+      <form method="post" action="/app/admin/school" class="gt-card p-5 space-y-5">
         <div>
-          <h2 class="font-medium mb-3">Identitas Sekolah</h2>
+          <h2 class="text-lg font-semibold mb-3">Identitas Sekolah</h2>
           <label class="block mb-3">
             <span class="gt-label">Nama sekolah</span>
             <input
@@ -70,7 +65,7 @@ function SchoolPage({ user, profile, error, success }: SchoolPageProps) {
         </div>
 
         <div>
-          <h2 class="font-medium mb-3">Kepala Sekolah</h2>
+          <h2 class="text-lg font-semibold mb-3">Kepala Sekolah</h2>
           <label class="block mb-3">
             <span class="gt-label">Nama kepala sekolah (opsional)</span>
             <input
@@ -90,7 +85,7 @@ function SchoolPage({ user, profile, error, success }: SchoolPageProps) {
         </div>
 
         <div>
-          <h2 class="font-medium mb-3">Default Laporan</h2>
+          <h2 class="text-lg font-semibold mb-3">Default Laporan</h2>
           <label class="block mb-3">
             <span class="gt-label">Tahun pelajaran default</span>
             <input
@@ -113,7 +108,7 @@ function SchoolPage({ user, profile, error, success }: SchoolPageProps) {
           </label>
         </div>
 
-        <button type="submit" class="gt-btn-primary w-full py-2.5">
+        <button type="submit" class="gt-btn-primary w-full py-3">
           Simpan Data Sekolah
         </button>
       </form>

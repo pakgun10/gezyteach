@@ -1,7 +1,15 @@
 import type { FC } from "hono/jsx";
 import type { SessionUser } from "../services/auth.service";
-import { Brand, Icon, NAV_ITEMS } from "./Brand";
+import { ADMIN_ITEMS, Brand, Icon, NAV_ITEMS } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
+
+function navLinkClass(isActive: boolean): string {
+  return `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+    isActive
+      ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/25"
+      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+  }`;
+}
 
 /** Sidebar desktop (≥1024px). Mobile tetap memakai navigasi bawah. */
 export const Sidebar: FC<{ active?: string; user: SessionUser }> = ({
@@ -9,10 +17,10 @@ export const Sidebar: FC<{ active?: string; user: SessionUser }> = ({
   user,
 }) => {
   const items = NAV_ITEMS.filter(
-    (item) =>
-      (item.key !== "students" && item.key !== "sync") ||
-      user.role === "admin",
+    (item) => item.key !== "students" || user.role === "admin",
   );
+  const isAdmin = user.role === "admin";
+  const adminActive = active === "admin" || (active?.startsWith("admin-") ?? false);
   return (
     <aside class="gt-sidebar fixed inset-y-0 left-0 z-20 hidden w-64 flex-col lg:flex">
       <div class="px-5 pb-5 pt-6">
@@ -20,36 +28,65 @@ export const Sidebar: FC<{ active?: string; user: SessionUser }> = ({
           <Brand subtitle="Ruang kerja guru" />
         </a>
       </div>
-      <nav class="flex-1 space-y-1 overflow-y-auto px-3">
+      <nav class="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
         {items.map((item) => {
           const isActive = active === item.key;
           return (
             <a
               href={item.href}
               aria-current={isActive ? "page" : undefined}
-              class={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/25"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
-              }`}
+              class={navLinkClass(isActive)}
             >
               <Icon name={item.icon} class="h-5 w-5 shrink-0" />
               {item.label}
             </a>
           );
         })}
-        <a
-          href="/app/profile"
-          aria-current={active === "profile" ? "page" : undefined}
-          class={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-            active === "profile"
-              ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/25"
-              : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
-          }`}
-        >
-          <Icon name="user" class="h-5 w-5 shrink-0" />
-          Profil
-        </a>
+        {isAdmin && (
+          <div class="pt-3">
+            <a
+              href="/app/admin"
+              aria-current={active === "admin" ? "page" : undefined}
+              class={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
+                adminActive
+                  ? "text-indigo-700 dark:text-indigo-300"
+                  : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5"
+              }`}
+            >
+              <Icon name="shield" class="h-5 w-5 shrink-0" />
+              Administrasi
+            </a>
+            <div class="ml-[22px] space-y-0.5 border-l border-slate-200 pl-3 dark:border-white/10">
+              {ADMIN_ITEMS.map((item) => {
+                const isActive = active === item.key;
+                return (
+                  <a
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    class={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                      isActive
+                        ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/25"
+                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+                    }`}
+                  >
+                    <Icon name={item.icon} class="h-4 w-4 shrink-0" />
+                    {item.label}
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <div class="pt-3">
+          <a
+            href="/app/profile"
+            aria-current={active === "profile" ? "page" : undefined}
+            class={navLinkClass(active === "profile")}
+          >
+            <Icon name="user" class="h-5 w-5 shrink-0" />
+            Profil
+          </a>
+        </div>
       </nav>
       <div class="space-y-3 border-t border-slate-200 p-4 dark:border-white/10">
         <div class="flex items-center justify-between">
