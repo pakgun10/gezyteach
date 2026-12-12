@@ -131,6 +131,34 @@ async function directoryGet(
   return body;
 }
 
+/**
+ * Jalankan `fn` untuk tiap item dengan batas konkurensi — dipakai agar
+ * ratusan panggilan Directory API (satu per guru/siswa) tidak berjalan
+ * berurutan. Berurutan, 786 siswa saja sudah melewati batas waktu
+ * Cloudflare (~100 detik) dan berakhir 504; paralel (batas 10) sync
+ * penuh selesai dalam hitungan belasan detik. Urutan hasil dipertahankan
+ * seperti urutan item; penulisan ke DB tetap berurutan di pemanggil.
+ */
+async function mapPool<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(concurrency, items.length)) },
+    async () => {
+      while (next < items.length) {
+        const i = next++;
+        results[i] = await fn(items[i] as T);
+      }
+    },
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 // ---------------------------------------------------------------------------
 // Pemetaan (murni, mudah diuji)
 // ---------------------------------------------------------------------------
@@ -818,56 +846,92 @@ export async function runDirectorySync(
     // directory user id -> id lokal Teach (atau id virtual negatif saat
     // dry-run). Dipakai langkah penugasan di bawah.
     const teacherLocalIds = new Map<number, number>();
-    for (const t of dirTeachers as DirectoryTeacherRow[]) {
-      const dirUserId = Number(t.sub);
-      let profile: DirectoryUserProfile | null = null;
-      try {
-        const res = await directoryGet(
-          cfg,
-          token,
-          `/api/directory/users/${dirUserId}`,
-          fetchFn,
-        );
-        profile = res.user as DirectoryUserProfile;
-      } catch {
-        // Profil tidak bisa dibaca: pakai data penugasan apa adanya.
-        profile = {
-          sub: t.sub,
-          name: t.name,
-          username: t.username,
-          roles: ["guru"],
-          identities: t.nip ? [{ type: "NIP", value: t.nip }] : [],
-        };
-      }
+    // Profil diambil paralel (batas 10) — berurutan, puluhan guru bisa
+    // ikut memperpanjang sync sampai melewati batas waktu Cloudflare.
+    // Upsert tetap berurutan supaya tidak berebut SQLite.
+    const teacherProfiles = await mapPool(
+      dirTeachers as DirectoryTeacherRow[],
+      10,
+      async (t) => {
+        const dirUserId = Number(t.sub);
+        try {
+          const res = await directoryGet(
+            cfg,
+            token,
+            `/api/directory/users/${dirUserId}`,
+            fetchFn,
+          );
+          return { dirUserId, profile: res.user as DirectoryUserProfile };
+        } catch {
+          // Profil tidak bisa dibaca: pakai data penugasan apa adanya.
+          return {
+            dirUserId,
+            profile: {
+              sub: t.sub,
+              name: t.name,
+              username: t.username,
+              roles: ["guru"],
+              identities: t.nip ? [{ type: "NIP", value: t.nip }] : [],
+            } as DirectoryUserProfile,
+          };
+        }
+      },
+    );
+    for (const { dirUserId, profile } of teacherProfiles) {
       const localId = await upsertTeacher(dbx, profile, write, counts, errors);
       if (localId !== null) teacherLocalIds.set(dirUserId, localId);
     }
 
     // 5) Siswa per kelas + nonaktifkan enrolmen yang sudah berakhir.
-    for (const c of dirClasses as DirectoryClass[]) {
-      const localClassId = classMap.get(c.id);
-      if (localClassId === undefined) continue;
-      const { students: rows } = await directoryGet(
-        cfg,
-        token,
-        `/api/directory/classes/${c.id}/students`,
-        fetchFn,
-      );
-      for (const s of rows as DirectoryStudentRow[]) {
-        let gender: string | null = null;
-        try {
-          const res = await directoryGet(
-            cfg,
-            token,
-            `/api/directory/users/${s.sub}`,
-            fetchFn,
-          );
-          gender = (res.user as DirectoryUserProfile).jenis_kelamin ?? null;
-        } catch {
-          gender = null; // tanpa profil, gender tetap seperti lokal
+    // Daftar siswa tiap kelas diambil paralel (batas 8), lalu profil
+    // (jenis kelamin) tiap siswa diambil paralel (batas 10). Berurutan,
+    // 786 siswa = ratusan panggilan dan melewati batas waktu Cloudflare
+    // (~100 detik, 504). Upsert tetap berurutan.
+    const classStudentLists = await mapPool(
+      dirClasses as DirectoryClass[],
+      8,
+      async (c) => {
+        const localClassId = classMap.get(c.id);
+        if (localClassId === undefined) {
+          return { localClassId: null as number | null, rows: [] as DirectoryStudentRow[] };
         }
-        await upsertStudent(dbx, s, localClassId, gender, write, counts);
+        const { students: rows } = await directoryGet(
+          cfg,
+          token,
+          `/api/directory/classes/${c.id}/students`,
+          fetchFn,
+        );
+        return { localClassId, rows: rows as DirectoryStudentRow[] };
+      },
+    );
+    const studentJobs: { s: DirectoryStudentRow; localClassId: number }[] = [];
+    for (const { localClassId, rows } of classStudentLists) {
+      if (localClassId === null) continue;
+      for (const s of rows) studentJobs.push({ s, localClassId });
+    }
+    const genders = await mapPool(studentJobs, 10, async ({ s }) => {
+      try {
+        const res = await directoryGet(
+          cfg,
+          token,
+          `/api/directory/users/${s.sub}`,
+          fetchFn,
+        );
+        return (res.user as DirectoryUserProfile).jenis_kelamin ?? null;
+      } catch {
+        return null; // tanpa profil, gender tetap seperti lokal
       }
+    });
+    for (let i = 0; i < studentJobs.length; i++) {
+      const job = studentJobs[i] as { s: DirectoryStudentRow; localClassId: number };
+      await upsertStudent(
+        dbx,
+        job.s,
+        job.localClassId,
+        genders[i] ?? null,
+        write,
+        counts,
+      );
     }
     // Enrolmen yang sudah ditutup (left_at terisi) -> siswa nonaktif.
     const { enrollments } = await directoryGet(

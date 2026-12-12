@@ -134,8 +134,10 @@ database GezyLogin (sebagai hash SHA-256) dan env VPS Teach.
 - Tidak ada sync inkremental `/changes` — selalu sync penuh.
 - Guru tanpa penugasan di periode aktif tidak tersinkron (endpoint
   `/teachers` hanya mengembalikan guru yang punya penugasan).
-- Sync berjalan sinkron di dalam request admin (bisa makan waktu
-  ~1 menit untuk 786 murid); jangan tekan tombol dua kali.
+- Sync berjalan sinkron di dalam request admin (panggilan Directory
+  diambil paralel, batas 10, supaya tidak melewati batas waktu
+  Cloudflare ~100 detik yang dulu membuat dry-run berakhir 504);
+  jangan tekan tombol dua kali.
 - Tidak ada penjadwalan otomatis — sync hanya jalan saat admin
   menekannya (webhook pemicu menyusul, Fase 2).
 - `user_app_access` (tabel pemetaan pusat) belum dipakai sync —
