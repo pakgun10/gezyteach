@@ -14,7 +14,7 @@ yang diambil di sini yang berlaku, bukan tebakan saat membangun.
 | Mapel | tabel `subjects` (baru) | `directory_subject_id`, cadangan `code` |
 | Kelas | `classes` | `directory_class_id`, cadangan `code` |
 | Guru | `users` | `directory_user_id`, cadangan NIP, lalu email |
-| Siswa + enrolmen | `students` | `directory_student_id`, cadangan (kelas, NIS) |
+| Siswa + enrolmen | `students` | `directory_student_id`, cadangan (kelas, NIS), lalu awalan NIS format lama |
 | Penugasan guru | `directory_teacher_assignments` (baru) | `directory_assignment_id` |
 
 ## Keputusan pemetaan (kontrak)
@@ -56,6 +56,16 @@ yang diambil di sini yang berlaku, bukan tebakan saat membangun.
     `resources`, `students.pin_hash`/`login_id`,
     `users.password_hash`, `sessions`, `sso_states`. Sync hanya menulis
     tabel master + `sync_runs`.
+12. **Format NIS lama "NISN/NIS-lokal".** NIS siswa lama di Teach bisa
+    berformat `0125774157/10127` (NISN + "/" + NIS lokal), sedangkan
+    pusat mengirim NISN saja (`0125774157`). Pencocokan siswa karena
+    itu punya langkah cadangan: siswa lokal di kelas yang sama yang
+    NIS-nya berawalan `<nis-pusat>/` dan belum terhubung ke pusat
+    dikenali sebagai siswa yang sama, lalu NIS-nya dinormalkan ke
+    format pusat. Hanya bila tepat satu kandidat; bila ambigu,
+    dilaporkan sebagai gagal, tidak ditebak dan tidak dibuatkan baris
+    ganda. (Sync sungguhan pertama sebelum aturan ini ada menghasilkan
+    226 siswa ganda — lihat "Penggabungan siswa ganda" di bawah.)
 
 ## Cara kerja
 
@@ -71,9 +81,35 @@ Admin Teach (Panel Admin -> Sinkronisasi, atau POST /api/v1/admin/sync)
   -> Simpan ke sync_runs; tampilkan di /app/admin/sync
 ```
 
-- **Dry-run** (`?dry_run=1` / centang "Simulasi saja"): menghitung
-  semua langkah di atas tanpa menulis apa pun ke database — termasuk
-  tidak menulis baris `sync_runs`.
+- **Sync penuh berjalan di latar belakang.** Tombol di
+  `/app/admin/sync` dan `POST /api/v1/admin/sync` hanya *memulai*
+  sync lalu langsung kembali; prosesnya berjalan async dan hasil
+  akhirnya tercatat di `sync_runs` (riwayat di halaman yang sama,
+  halaman memuat ulang otomatis selama sync berjalan). API membalas
+  **202** `{ run_id, status: "berjalan" }`; hasil akhir dibaca lewat
+  `GET /api/v1/admin/sync/runs`. Ini perbaikan 502 pertama: dulu
+  request menunggu sync selesai, koneksinya diputus server Bun
+  (tanpa `idleTimeout`, bawaan ~10 detik; kini 120 detik di
+  `src/index.ts`) dan browser menerima Cloudflare 502 padahal
+  sync-nya berhasil.
+- **Tidak bisa dobel.** Selama ada run berstatus `berjalan`, tombol
+  dikunci dan POST berikutnya tidak memulai run baru (API membalas
+  202 dengan `run_id` yang sedang berjalan +
+  `already_running: true`). Run yang macet lebih dari 15 menit
+  (mis. aplikasi restart di tengah sync) ditandai `gagal` saat
+  halaman sync / daftar run dibuka, supaya tombol tidak terkunci
+  selamanya.
+- **Dry-run tetap sinkron** (`dry_run=1` / centang "Simulasi saja"):
+  menghitung semua langkah di atas tanpa menulis apa pun ke database —
+  termasuk tidak menulis baris `sync_runs` — dan hasilnya langsung
+  tampil. API dry-run membalas 200 dengan laporan lengkap.
+- **Batas waktu per panggilan Directory: 15 detik**
+  (`AbortSignal.timeout`, bisa diatur lewat env
+  `GEZYLOGIN_FETCH_TIMEOUT_MS`). Satu profil guru/siswa atau daftar
+  siswa satu kelas yang menggantung/gagal tidak menggagalkan seluruh
+  sync: dicatat sebagai error per entitas di laporan, data lain tetap
+  jalan, dan jenis kelamin lokal dipertahankan bila profil siswa
+  gagal diambil.
 - **Idempotent:** sync kedua dengan data yang sama menghasilkan 0
   dibuat / 0 diperbarui (semuanya "dilewati").
 - **Token habis / secret salah:** sync gagal di langkah token dengan
@@ -128,16 +164,47 @@ database GezyLogin (sebagai hash SHA-256) dan env VPS Teach.
    GezyLogin (di luar lingkup pilot ini — butuh endpoint pemicu +
    pencatatan di sisi GezyLogin).
 
+## Penggabungan siswa ganda
+
+Sync sungguhan pertama (12 Des 2026) membuat 226 siswa ganda karena
+format NIS lama `NISN/NIS-lokal` belum dikenali (keputusan 12):
+baris lama memegang riwayat nilai/absensi, baris baru dari sync
+memegang `directory_student_id` dan kosong. Total siswa menjadi
+1.012, seharusnya 786.
+
+Bersihkan dengan skrip (di VPS Teach, dari folder repo):
+
+```bash
+# 1. Simulasi dulu — laporan saja, tidak menulis:
+bun run scripts/merge-student-duplicates.ts
+
+# 2. Periksa laporannya (pasangan, dilewati + alasan, tanpa pasangan),
+#    lalu jalankan sungguhan:
+bun run scripts/merge-student-duplicates.ts --apply
+```
+
+Skrip memasangkan baris lama dan baru di kelas yang sama lewat
+awalan NIS, memindahkan `directory_student_id` ke baris lama,
+menormalkan NIS-nya, menyamakan nama/jenis kelamin/aktif dari pusat,
+lalu menghapus baris baru — `login_id` dan PIN baris lama tidak
+disentuh, riwayat tetap di baris lama. Sebelum `--apply` menulis,
+skrip membuat cadangan file DB (`<db>.bak-merge-<timestamp>`) dan
+mencetak lokasinya. Pasangan ambigu, siswa lama tanpa pasangan, dan
+baris baru yang ternyata berriwayat dilewati dan dilaporkan, tidak
+dipaksa. Skrip idempotent: jalan kedua tidak menggabungkan apa pun
+lagi. Sesudahnya jalankan sync sekali lagi untuk memastikan laporan
+siswa semuanya "dilewati".
+
 ## Batasan pilot yang masih ada
 
 - Wali/mentor tidak disinkronkan (lihat keputusan 4).
 - Tidak ada sync inkremental `/changes` — selalu sync penuh.
 - Guru tanpa penugasan di periode aktif tidak tersinkron (endpoint
   `/teachers` hanya mengembalikan guru yang punya penugasan).
-- Sync berjalan sinkron di dalam request admin (panggilan Directory
-  diambil paralel, batas 10, supaya tidak melewati batas waktu
-  Cloudflare ~100 detik yang dulu membuat dry-run berakhir 504);
-  jangan tekan tombol dua kali.
+- Sync penuh berjalan di latar belakang (tombol terkunci selama
+  berjalan; run macet >15 menit ditandai gagal). Panggilan Directory
+  diambil paralel, batas 10. Dry-run masih sinkron di request admin —
+  untuk data sebesar sekarang selesai dalam hitungan detik.
 - Tidak ada penjadwalan otomatis — sync hanya jalan saat admin
   menekannya (webhook pemicu menyusul, Fase 2).
 - `user_app_access` (tabel pemetaan pusat) belum dipakai sync —

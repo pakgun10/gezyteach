@@ -5,8 +5,11 @@ import type { SessionUser } from "../services/auth.service";
 import { logActivity } from "../services/activity-log.service";
 import {
   directoryConfig,
+  failStaleRuns,
+  getRunningRun,
   listSyncRuns,
   runDirectorySync,
+  startDirectorySync,
   type EntityCounts,
   type SyncCounts,
 } from "../services/directory-sync.service";
@@ -117,6 +120,7 @@ function SyncPage({
   currentUser,
   runs,
   secretConfigured,
+  running,
   error,
   success,
   report,
@@ -124,6 +128,7 @@ function SyncPage({
   currentUser: SessionUser;
   runs: Awaited<ReturnType<typeof listSyncRuns>>;
   secretConfigured: boolean;
+  running: boolean;
   error?: string;
   success?: string;
   report?: SyncCounts | null;
@@ -175,13 +180,31 @@ function SyncPage({
             {last.status} ({last.mode === "dry_run" ? "simulasi" : "penuh"})
           </p>
         )}
+        {running && (
+          <div class="mt-3">
+            <Alert variant="success">
+              Sinkronisasi sedang berjalan di latar belakang. Halaman ini
+              dimuat ulang otomatis; hasil akhirnya muncul di riwayat di
+              bawah. Tombol dikunci sampai sync selesai supaya tidak dobel.
+            </Alert>
+            <script
+              dangerouslySetInnerHTML={{
+                __html: "setTimeout(function(){location.reload();},10000);",
+              }}
+            />
+          </div>
+        )}
         <form method="post" action="/app/admin/sync" class="mt-3 flex flex-wrap items-center gap-3">
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" name="dry_run" value="1" />
             Simulasi saja (dry-run, tidak menulis apa pun)
           </label>
-          <button type="submit" class="gt-btn-primary px-4 py-2 text-sm" disabled={!secretConfigured}>
-            Sinkronisasi sekarang
+          <button
+            type="submit"
+            class="gt-btn-primary px-4 py-2 text-sm"
+            disabled={!secretConfigured || running}
+          >
+            {running ? "Sinkronisasi berjalan…" : "Sinkronisasi sekarang"}
           </button>
         </form>
         {!secretConfigured && (
@@ -251,7 +274,11 @@ function SyncPage({
 
 directorySyncRoutes.get("/app/admin/sync", async (c) => {
   const user = c.get("user");
+  // Run yang macet (proses restart di tengah sync) ditandai gagal di
+  // sini supaya status + tombol di halaman tidak menggantung selamanya.
+  await failStaleRuns();
   const runs = await listSyncRuns(20);
+  const running = (await getRunningRun()) !== null;
   const secretConfigured = Boolean(directoryConfig().clientSecret);
   // Laporan hitungan dibawa lewat param `report` (JSON) supaya halaman
   // bisa menampilkannya sebagai tabel, bukan satu baris panjang.
@@ -269,6 +296,7 @@ directorySyncRoutes.get("/app/admin/sync", async (c) => {
       currentUser={user}
       runs={runs}
       secretConfigured={secretConfigured}
+      running={running}
       error={c.req.query("error") ?? undefined}
       success={c.req.query("success") ?? undefined}
       report={report}
@@ -280,6 +308,45 @@ directorySyncRoutes.post("/app/admin/sync", async (c) => {
   const user = c.get("user");
   const body = await c.req.parseBody().catch(() => ({} as any));
   const dryRun = body?.dry_run === "1" || body?.dry_run === "on";
+  if (!dryRun) {
+    // Sync penuh berjalan di latar belakang: halaman langsung kembali,
+    // hasil akhir dilihat di riwayat. Dulu request ini menunggu sync
+    // selesai dan koneksinya diputus di tengah (Cloudflare 502) padahal
+    // sync-nya berhasil di server.
+    const result = await startDirectorySync({
+      triggeredBy: { id: user.id, name: user.name },
+      onFinish: async (report) => {
+        await logActivity({
+          userId: user.id,
+          userName: user.name,
+          userRole: user.role,
+          action: "sync_directory",
+          detail: `Sinkronisasi Directory (penuh): ${report.status}. ${formatCounts(report.counts)}`,
+        });
+      },
+    });
+    if (!result.started) {
+      return c.redirect(
+        `/app/admin/sync?error=${encodeURIComponent(
+          `Sinkronisasi sudah berjalan${result.startedAt ? ` sejak ${formatTime(result.startedAt)}` : ""}. Tunggu sampai selesai, hasilnya muncul di riwayat di bawah.`,
+        )}`,
+      );
+    }
+    await logActivity({
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      action: "sync_directory",
+      detail: "Sinkronisasi Directory (penuh) dimulai di latar belakang.",
+    });
+    return c.redirect(
+      `/app/admin/sync?success=${encodeURIComponent(
+        "Sinkronisasi dimulai dan berjalan di latar belakang. Halaman ini dimuat ulang otomatis; hasil akhirnya muncul di riwayat di bawah.",
+      )}`,
+    );
+  }
+  // Dry-run tetap sinkron: tidak menulis, tidak mencatat run, hasil
+  // langsung tampil sebagai tabel seperti sebelumnya.
   const report = await runDirectorySync({
     dryRun,
     triggeredBy: { id: user.id, name: user.name },
@@ -309,11 +376,51 @@ directorySyncRoutes.post("/app/admin/sync", async (c) => {
 // ---------- API JSON (untuk pemicu server-ke-server, mis. Panel Admin
 // GezyLogin di masa depan). requireAdmin dipasang di src/index.ts
 // (app.use("/api/v1/admin/*", requireAdmin)) — endpoint ini tidak bisa
-// dipanggil pengguna biasa maupun tanpa sesi. ----------
+// dipanggil pengguna biasa maupun tanpa sesi.
+//
+// Sync penuh: dimulai di latar belakang, dibalas 202 { run_id, status:
+// "berjalan" } — hasil akhir dibaca lewat GET /api/v1/admin/sync/runs.
+// Bila sudah ada sync berjalan, run baru TIDAK dimulai; balasannya
+// tetap 202 dengan run_id yang sedang berjalan + already_running: true.
+// Dry-run (dry_run: true): tetap sinkron, dibalas 200 dengan laporan
+// lengkap (tidak menulis, tidak mencatat run). ----------
 directorySyncRoutes.post("/api/v1/admin/sync", async (c) => {
   const user = c.get("user");
   const body = await c.req.json().catch(() => ({} as any));
   const dryRun = body?.dry_run === true || body?.dry_run === 1;
+  if (!dryRun) {
+    const result = await startDirectorySync({
+      triggeredBy: { id: user.id, name: user.name },
+      onFinish: async (report) => {
+        await logActivity({
+          userId: user.id,
+          userName: user.name,
+          userRole: user.role,
+          action: "sync_directory",
+          detail: `Sinkronisasi Directory via API (penuh): ${report.status}. ${formatCounts(report.counts)}`,
+        });
+      },
+    });
+    await logActivity({
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      action: "sync_directory",
+      detail: result.started
+        ? "Sinkronisasi Directory via API (penuh) dimulai di latar belakang."
+        : "Sinkronisasi Directory via API diminta, tetapi sudah ada yang berjalan.",
+    });
+    return c.json(
+      {
+        ok: true,
+        mode: "full",
+        status: result.status,
+        run_id: result.runId,
+        already_running: !result.started,
+      },
+      202,
+    );
+  }
   const report = await runDirectorySync({
     dryRun,
     triggeredBy: { id: user.id, name: user.name },
@@ -323,7 +430,7 @@ directorySyncRoutes.post("/api/v1/admin/sync", async (c) => {
     userName: user.name,
     userRole: user.role,
     action: "sync_directory",
-    detail: `Sinkronisasi Directory via API (${dryRun ? "simulasi" : "penuh"}): ${report.status}. ${formatCounts(report.counts)}`,
+    detail: `Sinkronisasi Directory via API (simulasi): ${report.status}. ${formatCounts(report.counts)}`,
   });
   return c.json(
     {
@@ -339,6 +446,7 @@ directorySyncRoutes.post("/api/v1/admin/sync", async (c) => {
 });
 
 directorySyncRoutes.get("/api/v1/admin/sync/runs", async (c) => {
+  await failStaleRuns();
   const runs = await listSyncRuns(20);
   return c.json({ runs });
 });

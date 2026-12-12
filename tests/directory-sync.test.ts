@@ -245,6 +245,26 @@ async function tableCount(table: any): Promise<number> {
   return rows.length;
 }
 
+/**
+ * Sync penuh via API kini berjalan di latar belakang (202). Tunggu
+ * sampai run-nya tercatat selesai/gagal di riwayat, lalu kembalikan
+ * baris run-nya (counts + errors sudah ter-parse).
+ */
+async function waitForRun(cookie: string, runId: number): Promise<any> {
+  for (let i = 0; i < 100; i++) {
+    const res = await appFetch(
+      new Request("http://localhost/api/v1/admin/sync/runs", {
+        headers: { Cookie: cookie },
+      }),
+    );
+    const body: any = await res.json();
+    const run = body.runs.find((r: any) => r.id === runId);
+    if (run && run.status !== "berjalan") return run;
+    await Bun.sleep(100);
+  }
+  throw new Error(`Run ${runId} tidak selesai dalam 10 detik`);
+}
+
 describe("pemetaan (murni)", () => {
   test("normalizeEmail: trim + huruf kecil", async () => {
     expect(sync.normalizeEmail("  Guru@Sekolah.ID ")).toBe("guru@sekolah.id");
@@ -302,7 +322,7 @@ describe("sync penuh + dry-run + idempotent", () => {
     expect(await tableCount(syncRuns)).toBe(before.syncRuns);
   });
 
-  test("sync penuh via API admin: membuat data pusat di Teach", async () => {
+  test("sync penuh via API admin: 202 latar belakang, data pusat masuk ke Teach", async () => {
     const cookie = await loginAs("admin.uji@gezyteach.local");
     const res = await appFetch(
       new Request("http://localhost/api/v1/admin/sync", {
@@ -311,9 +331,15 @@ describe("sync penuh + dry-run + idempotent", () => {
         body: JSON.stringify({}),
       }),
     );
-    expect(res.status).toBe(200);
-    const body: any = await res.json();
-    expect(body.ok).toBe(true);
+    // Sync penuh tidak lagi menunggu di request yang sama (penyebab 502):
+    // dibalas 202 + run_id, hasil akhir dibaca dari riwayat.
+    expect(res.status).toBe(202);
+    const started: any = await res.json();
+    expect(started.ok).toBe(true);
+    expect(started.status).toBe("berjalan");
+    expect(typeof started.run_id).toBe("number");
+    const body = await waitForRun(cookie, started.run_id);
+    expect(body.status).toBe("selesai");
     expect(body.counts["periode"]?.dibuat).toBe(1);
     expect(body.counts["mapel"]?.dibuat).toBe(4);
     expect(body.counts["kelas"]?.dibuat).toBe(2);
@@ -366,9 +392,10 @@ describe("sync penuh + dry-run + idempotent", () => {
         body: JSON.stringify({}),
       }),
     );
-    expect(res.status).toBe(200);
-    const body: any = await res.json();
-    expect(body.ok).toBe(true);
+    expect(res.status).toBe(202);
+    const started: any = await res.json();
+    const body = await waitForRun(cookie, started.run_id);
+    expect(body.status).toBe("selesai");
     for (const entitas of ["mapel", "kelas", "pengguna", "siswa", "penugasan"]) {
       expect(body.counts[entitas]?.dibuat ?? 0).toBe(0);
       expect(body.counts[entitas]?.diperbarui ?? 0).toBe(0);
@@ -512,5 +539,275 @@ describe("keamanan + otorisasi endpoint", () => {
     expect(await verifyCredentials("guru.baru@gezyteach.local", "apa-saja")).toBeNull();
     // Kembalikan supaya tes lain tidak terpengaruh.
     await db.update(users).set({ directoryStatus: "aktif" }).where(eq(users.id, guruBaru.id));
+  });
+});
+
+describe("batas waktu panggilan Directory", () => {
+  test("profil siswa yang menggantung: sync tetap selesai, error tercatat, gender lokal dipertahankan", async () => {
+    const { students } = await import("../src/db/schema");
+    // fetchFn yang menggantung 5 detik khusus profil Siswa Dua (sub 21),
+    // kecuali dibatalkan oleh AbortSignal.timeout.
+    const hangingFetch = (async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes("/api/directory/users/21")) {
+        return new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(
+            () => resolve(Response.json({ user: MOCK_PROFILES["21"] })),
+            5000,
+          );
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(init.signal.reason);
+          });
+        });
+      }
+      return fetch(input, init);
+    }) as typeof fetch;
+
+    const startedAt = Date.now();
+    const report = await sync.runDirectorySync({
+      dryRun: false,
+      triggeredBy: { id: 1, name: "Admin Uji" },
+      fetchFn: hangingFetch,
+      fetchTimeoutMs: 200,
+    });
+    const elapsed = Date.now() - startedAt;
+    // Tidak menyandera sync: selesai jauh sebelum 5 detik.
+    expect(elapsed).toBeLessThan(3000);
+    expect(report.status).toBe("selesai");
+    expect(
+      report.errors.some(
+        (e) => e.entitas === "siswa" && e.pesan.includes("Siswa Dua"),
+      ),
+    ).toBe(true);
+    // Jenis kelamin lokal tidak ditimpa null oleh kegagalan profil.
+    const [siswaDua] = await db
+      .select()
+      .from(students)
+      .where(eq(students.nis, "2026002"));
+    expect(siswaDua.gender).toBe("P");
+  });
+});
+
+describe("pencocokan NIS format lama (NISN/NIS-lokal)", () => {
+  /** Directory tiruan minimal: satu kelas 7.1 + daftar siswa tertentu. */
+  function stubFetch(studentRows: any[], profiles: Record<string, any>) {
+    return (async (input: any) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/oauth/token") {
+        return Response.json({ access_token: "stub-token" });
+      }
+      if (url.pathname === "/api/directory/periods/active") {
+        return Response.json({ period: MOCK_PERIOD });
+      }
+      if (url.pathname === "/api/directory/subjects") {
+        return Response.json({ subjects: [] });
+      }
+      if (url.pathname === "/api/directory/classes") {
+        return Response.json({ period: MOCK_PERIOD, classes: [MOCK_CLASSES[0]] });
+      }
+      if (url.pathname === "/api/directory/teachers") {
+        return Response.json({ period_id: 1, teachers: [] });
+      }
+      if (url.pathname === "/api/directory/classes/101/students") {
+        return Response.json({ class: MOCK_CLASSES[0], students: studentRows });
+      }
+      if (url.pathname.startsWith("/api/directory/users/")) {
+        const sub = url.pathname.split("/")[4] ?? "";
+        const profile = profiles[sub];
+        if (!profile) return Response.json({ error: "tidak ditemukan" }, { status: 404 });
+        return Response.json({ user: profile });
+      }
+      if (url.pathname === "/api/directory/student-enrollments") {
+        return Response.json({ enrollments: [] });
+      }
+      if (url.pathname === "/api/directory/teacher-assignments") {
+        return Response.json({ assignments: [] });
+      }
+      return new Response("tidak ditemukan", { status: 404 });
+    }) as typeof fetch;
+  }
+
+  test("siswa lokal nis \"2026010/777\" dikenali dari nis pusat \"2026010\": diperbarui, tidak ganda", async () => {
+    const { classes, students } = await import("../src/db/schema");
+    const [kelas71] = await db.select().from(classes).where(eq(classes.code, "7.1"));
+    const [lama] = await db
+      .insert(students)
+      .values({
+        classId: kelas71.id,
+        nis: "2026010/777",
+        name: "Siswa Prefix Lama",
+        gender: "P",
+        active: true,
+        loginId: "777",
+        pinHash: "hash-pin-lama",
+      })
+      .returning({ id: students.id });
+
+    const report = await sync.runDirectorySync({
+      dryRun: false,
+      triggeredBy: { id: 1, name: "Admin Uji" },
+      fetchFn: stubFetch(
+        [{ sub: "30", name: "Siswa Prefix", username: "2026010", nis: "2026010", joined_at: "2026-07-01" }],
+        {
+          "30": { sub: "30", name: "Siswa Prefix", username: "2026010", roles: ["murid"], status: "aktif", jenis_kelamin: "L", identities: [{ type: "NIS", value: "2026010" }] },
+        },
+      ),
+    });
+    expect(report.status).toBe("selesai");
+    expect(report.counts["siswa"]?.dibuat ?? 0).toBe(0);
+    expect(report.counts["siswa"]?.diperbarui).toBe(1);
+    const rows = await db.select().from(students).where(eq(students.nis, "2026010"));
+    expect(rows.length).toBe(1);
+    expect(rows[0].id).toBe(lama.id);
+    expect(rows[0].directoryStudentId).toBe(30);
+    expect(rows[0].name).toBe("Siswa Prefix");
+    // login_id + PIN siswa lama tidak disentuh sync.
+    expect(rows[0].loginId).toBe("777");
+    expect(rows[0].pinHash).toBe("hash-pin-lama");
+  });
+
+  test("dua kandidat awalan yang sama: ambigu, tidak menebak, tidak membuat ganda", async () => {
+    const { classes, students } = await import("../src/db/schema");
+    const [kelas71] = await db.select().from(classes).where(eq(classes.code, "7.1"));
+    await db.insert(students).values([
+      { classId: kelas71.id, nis: "2026011/1", name: "Siswa Ambigu Satu", active: true },
+      { classId: kelas71.id, nis: "2026011/2", name: "Siswa Ambigu Dua", active: true },
+    ]);
+
+    const report = await sync.runDirectorySync({
+      dryRun: false,
+      triggeredBy: { id: 1, name: "Admin Uji" },
+      fetchFn: stubFetch(
+        [{ sub: "31", name: "Siswa Ambigu", username: "2026011", nis: "2026011", joined_at: "2026-07-01" }],
+        {
+          "31": { sub: "31", name: "Siswa Ambigu", username: "2026011", roles: ["murid"], status: "aktif", jenis_kelamin: "L", identities: [{ type: "NIS", value: "2026011" }] },
+        },
+      ),
+    });
+    expect(report.status).toBe("selesai");
+    expect(report.counts["siswa"]?.gagal).toBe(1);
+    expect(report.counts["siswa"]?.dibuat ?? 0).toBe(0);
+    expect(report.errors.some((e) => e.pesan.includes("2026011/"))).toBe(true);
+    // Tidak ada baris baru ber-NIS persis pusat; dua baris lama utuh.
+    expect(
+      (await db.select().from(students).where(eq(students.nis, "2026011"))).length,
+    ).toBe(0);
+    const lama = await db
+      .select()
+      .from(students)
+      .where(eq(students.classId, kelas71.id));
+    const ambigu = lama.filter((s: any) => s.nis?.startsWith("2026011/"));
+    expect(ambigu.length).toBe(2);
+    expect(ambigu.every((s: any) => s.directoryStudentId === null)).toBe(true);
+  });
+});
+
+describe("sync latar belakang (perbaikan 502)", () => {
+  test("POST web sync penuh langsung kembali, run selesai async dan tercatat di riwayat", async () => {
+    const cookie = await loginAs("admin.uji@gezyteach.local");
+    const res = await appFetch(
+      new Request("http://localhost/app/admin/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie },
+        body: new URLSearchParams({}).toString(),
+        redirect: "manual",
+      }),
+    );
+    expect(res.status).toBe(302);
+    const location = decodeURIComponent(res.headers.get("Location") ?? "");
+    expect(location).toContain("latar belakang");
+    const report = await sync.whenBackgroundSyncDone();
+    expect(report?.status).toBe("selesai");
+    const runs = await sync.listSyncRuns(5);
+    expect(runs[0]?.status).toBe("selesai");
+    expect(runs[0]?.mode).toBe("full");
+  });
+
+  test("sudah ada run berjalan: tombol terkunci, POST web + API tidak membuat run baru", async () => {
+    const { syncRuns } = await import("../src/db/schema");
+    const [fake] = await db
+      .insert(syncRuns)
+      .values({
+        triggeredByName: "Uji Berjalan",
+        mode: "full",
+        status: "berjalan",
+        counts: "{}",
+        errors: "[]",
+        lastEventId: 0,
+        startedAt: Date.now(),
+      })
+      .returning({ id: syncRuns.id });
+    const before = await tableCount(syncRuns);
+    try {
+      const cookie = await loginAs("admin.uji@gezyteach.local");
+      const page = await appFetch(
+        new Request("http://localhost/app/admin/sync", { headers: { Cookie: cookie } }),
+      );
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain("sedang berjalan di latar belakang");
+      expect(html).toContain("Sinkronisasi berjalan");
+      expect(html).toContain("disabled");
+
+      const resWeb = await appFetch(
+        new Request("http://localhost/app/admin/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie },
+          body: new URLSearchParams({}).toString(),
+          redirect: "manual",
+        }),
+      );
+      expect(resWeb.status).toBe(302);
+      expect(decodeURIComponent(resWeb.headers.get("Location") ?? "")).toContain(
+        "sudah berjalan",
+      );
+
+      const resApi = await appFetch(
+        new Request("http://localhost/api/v1/admin/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({}),
+        }),
+      );
+      expect(resApi.status).toBe(202);
+      const apiBody: any = await resApi.json();
+      expect(apiBody.already_running).toBe(true);
+      expect(apiBody.run_id).toBe(fake.id);
+
+      expect(await tableCount(syncRuns)).toBe(before);
+    } finally {
+      await db
+        .update(syncRuns)
+        .set({ status: "selesai", finishedAt: Date.now() })
+        .where(eq(syncRuns.id, fake.id));
+    }
+  });
+
+  test("run macet >15 menit ditandai gagal saat halaman dibuka", async () => {
+    const { syncRuns } = await import("../src/db/schema");
+    const [stale] = await db
+      .insert(syncRuns)
+      .values({
+        triggeredByName: "Uji Macet",
+        mode: "full",
+        status: "berjalan",
+        counts: "{}",
+        errors: "[]",
+        lastEventId: 0,
+        startedAt: Date.now() - 20 * 60 * 1000,
+      })
+      .returning({ id: syncRuns.id });
+    const cookie = await loginAs("admin.uji@gezyteach.local");
+    const page = await appFetch(
+      new Request("http://localhost/app/admin/sync", { headers: { Cookie: cookie } }),
+    );
+    expect(page.status).toBe(200);
+    const [row] = await db.select().from(syncRuns).where(eq(syncRuns.id, stale.id));
+    expect(row.status).toBe("gagal");
+    expect(row.finishedAt).not.toBeNull();
+    expect(row.errors).toContain("macet");
+    const html = await page.text();
+    expect(html).not.toContain("sedang berjalan di latar belakang");
   });
 });

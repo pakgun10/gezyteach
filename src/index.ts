@@ -80,4 +80,11 @@ const port = Number(process.env.PORT ?? 3000);
 export default {
   port,
   fetch: app.fetch,
+  // Bawaan Bun hanya ~10 detik: request yang lebih lama dari itu
+  // koneksinya diputus di tengah jalan. Itulah penyebab Cloudflare 502
+  // saat tombol sinkronisasi diklik — sync-nya berhasil di server, tapi
+  // browser tidak pernah menerima jawabannya. Sync penuh kini berjalan
+  // di latar belakang, dan batas ini dinaikkan sebagai pengaman untuk
+  // halaman lain yang sesekali lambat.
+  idleTimeout: 120,
 };

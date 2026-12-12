@@ -1,0 +1,286 @@
+/**
+ * Penggabungan siswa ganda hasil sync Directory pertama.
+ *
+ * Latar: NIS siswa lama di Teach berformat "NISN/NIS-lokal"
+ * (mis. "0125774157/10127"), sedangkan Directory GezyLogin mengirim
+ * NISN saja ("0125774157"). Sync pertama karena itu tidak mengenali
+ * siswa lama dan membuat baris baru untuk siswa yang sama:
+ * - baris LAMA: directory_student_id NULL, nis "NISN/NIS-lokal",
+ *   memegang riwayat nilai/absensi/catatan anekdot + login_id/PIN.
+ * - baris BARU: directory_student_id terisi, nis "NISN", kosong.
+ *
+ * Skrip ini memasangkan keduanya (kelas sama + nis lama berawalan
+ * "<nis baru>/"), memindahkan directory_student_id ke baris lama,
+ * menormalkan nis baris lama ke format pusat, menyamakan
+ * nama/jenis kelamin/aktif dari baris baru (pusat menang), lalu
+ * menghapus baris baru. login_id dan pin_hash baris lama TIDAK
+ * disentuh. Baris lama tidak pernah dihapus (riwayatnya berantai
+ * ON DELETE CASCADE).
+ *
+ * Keamanan:
+ * - Tanpa argumen: dry-run, hanya laporan, tidak menulis apa pun.
+ * - --apply: menulis, setelah membuat salinan cadangan file DB
+ *   (<db>.bak-merge-<timestamp>) dan mencetak lokasinya.
+ * - Pasangan harus unik; yang ambigu atau tanpa pasangan dilaporkan,
+ *   tidak dipaksa.
+ * - Baris baru yang ternyata punya riwayat (nilai/absensi/catatan/
+ *   sesi) DILEWATI dan dilaporkan, tidak dihapus.
+ * - Idempotent: jalan kedua menemukan 0 pasangan.
+ *
+ * Cara pakai (di VPS Teach, dari folder repo):
+ *   bun run scripts/merge-student-duplicates.ts           # dry-run
+ *   bun run scripts/merge-student-duplicates.ts --apply   # menulis
+ *
+ * Path DB sama dengan aplikasi: env DATABASE_URL, default
+ * ./data/gezyteach.db.
+ */
+import { eq } from "drizzle-orm";
+import {
+  anecdotalRecords,
+  anecdotalSemesterSummaries,
+  attendance,
+  scores,
+  studentSessions,
+  students,
+} from "../src/db/schema";
+import type { db as appDb } from "../src/db";
+
+type DbLike = typeof appDb;
+type StudentRow = typeof students.$inferSelect;
+
+export type MergePair = {
+  oldRow: StudentRow;
+  newRow: StudentRow;
+  prefix: string;
+};
+
+export type MergeSkip = {
+  oldRow: StudentRow;
+  newRow: StudentRow | null;
+  reason: string;
+};
+
+export type MergeReport = {
+  apply: boolean;
+  totalBefore: number;
+  pairsFound: number;
+  merged: number;
+  skipped: MergeSkip[];
+  unpairedOld: StudentRow[];
+  totalAfter: number;
+};
+
+/** Tabel yang mereferensikan students.id — baris baru harus nol di sini. */
+const REFERENCE_TABLES = [
+  { label: "nilai (scores)", table: scores },
+  { label: "absensi (attendance)", table: attendance },
+  { label: "catatan anekdot (anecdotal_records)", table: anecdotalRecords },
+  {
+    label: "ringkasan anekdot (anecdotal_semester_summaries)",
+    table: anecdotalSemesterSummaries,
+  },
+  { label: "sesi siswa (student_sessions)", table: studentSessions },
+] as const;
+
+async function referenceCounts(
+  dbx: DbLike,
+  studentId: number,
+): Promise<{ label: string; count: number }[]> {
+  const out: { label: string; count: number }[] = [];
+  for (const { label, table } of REFERENCE_TABLES) {
+    const rows = await dbx
+      .select({ id: table.studentId })
+      .from(table)
+      .where(eq(table.studentId, studentId));
+    if (rows.length > 0) out.push({ label, count: rows.length });
+  }
+  return out;
+}
+
+/**
+ * Temukan + (bila apply) gabungkan pasangan siswa ganda.
+ * Dry-run (apply=false) tidak menulis apa pun.
+ */
+export async function mergeStudentDuplicates(
+  dbx: DbLike,
+  opts: { apply: boolean },
+): Promise<MergeReport> {
+  const all = await dbx.select().from(students);
+  const totalBefore = all.length;
+
+  const oldCandidates = all.filter(
+    (s) => s.directoryStudentId === null && s.nis !== null && s.nis.includes("/"),
+  );
+  const newCandidates = all.filter((s) => s.directoryStudentId !== null);
+
+  const pairs: MergePair[] = [];
+  const skipped: MergeSkip[] = [];
+  const unpairedOld: StudentRow[] = [];
+
+  // Kelompokkan baris lama per (kelas, prefix) untuk mendeteksi ambigu:
+  // dua baris lama dengan prefix sama di kelas yang sama tidak boleh
+  // ditebak mana pasangannya.
+  const oldByKey = new Map<string, StudentRow[]>();
+  for (const oldRow of oldCandidates) {
+    const prefix = (oldRow.nis ?? "").split("/")[0]?.trim() ?? "";
+    const key = `${oldRow.classId}:${prefix}`;
+    oldByKey.set(key, [...(oldByKey.get(key) ?? []), oldRow]);
+  }
+
+  for (const oldRow of oldCandidates) {
+    const prefix = (oldRow.nis ?? "").split("/")[0]?.trim() ?? "";
+    if (!prefix) {
+      unpairedOld.push(oldRow);
+      continue;
+    }
+    const sameKeyOld = oldByKey.get(`${oldRow.classId}:${prefix}`) ?? [];
+    if (sameKeyOld.length > 1) {
+      skipped.push({
+        oldRow,
+        newRow: null,
+        reason:
+          `ambigu: ada ${sameKeyOld.length} baris lama di kelas yang sama ` +
+          `dengan NIS berawalan "${prefix}/" (${sameKeyOld.map((r) => r.nis).join(", ")}). ` +
+          `Perlu dibersihkan manual.`,
+      });
+      continue;
+    }
+    const matches = newCandidates.filter(
+      (s) => s.classId === oldRow.classId && s.nis === prefix,
+    );
+    if (matches.length === 0) {
+      unpairedOld.push(oldRow);
+      continue;
+    }
+    if (matches.length > 1) {
+      skipped.push({
+        oldRow,
+        newRow: null,
+        reason:
+          `ambigu: ada ${matches.length} baris baru di kelas yang sama dengan NIS "${prefix}". ` +
+          `Perlu dibersihkan manual.`,
+      });
+      continue;
+    }
+    pairs.push({ oldRow, newRow: matches[0] as StudentRow, prefix });
+  }
+
+  let merged = 0;
+  for (const pair of pairs) {
+    const refs = await referenceCounts(dbx, pair.newRow.id);
+    if (refs.length > 0) {
+      skipped.push({
+        oldRow: pair.oldRow,
+        newRow: pair.newRow,
+        reason:
+          `baris baru (id ${pair.newRow.id}) ternyata punya riwayat: ` +
+          refs.map((r) => `${r.label} x${r.count}`).join(", ") +
+          `. Dilewati supaya riwayat tidak hilang; perlu digabung manual.`,
+      });
+      continue;
+    }
+    if (opts.apply) {
+      // Satu transaksi per pasangan. Urutan penting: hapus baris baru
+      // DULU (membebaskan UNIQUE(class_id, nis) dan
+      // UNIQUE(directory_student_id)), baru perbarui baris lama.
+      // login_id + pin_hash baris lama tidak disentuh.
+      dbx.transaction((tx) => {
+        tx.delete(students).where(eq(students.id, pair.newRow.id)).run();
+        tx.update(students)
+          .set({
+            directoryStudentId: pair.newRow.directoryStudentId,
+            nis: pair.prefix,
+            name: pair.newRow.name,
+            gender: pair.newRow.gender,
+            active: pair.newRow.active,
+            updatedAt: Date.now(),
+          })
+          .where(eq(students.id, pair.oldRow.id))
+          .run();
+      });
+    }
+    merged += 1;
+  }
+
+  return {
+    apply: opts.apply,
+    totalBefore,
+    pairsFound: pairs.length,
+    merged,
+    skipped,
+    unpairedOld,
+    totalAfter: totalBefore - merged,
+  };
+}
+
+function printReport(report: MergeReport) {
+  console.log(
+    report.apply
+      ? "=== Penggabungan siswa ganda (APPLY — menulis) ==="
+      : "=== Penggabungan siswa ganda (dry-run — tidak menulis apa pun) ===",
+  );
+  console.log(`Total siswa sebelum : ${report.totalBefore}`);
+  console.log(`Pasangan ditemukan  : ${report.pairsFound}`);
+  console.log(
+    `${report.apply ? "Digabung            " : "Akan digabung       "}: ${report.merged}`,
+  );
+  console.log(`Dilewati            : ${report.skipped.length}`);
+  for (const s of report.skipped) {
+    console.log(
+      `  - ${s.oldRow.name} (NIS lama ${s.oldRow.nis}, kelas id ${s.oldRow.classId}): ${s.reason}`,
+    );
+  }
+  console.log(`Siswa lama tanpa pasangan di pusat: ${report.unpairedOld.length}`);
+  for (const s of report.unpairedOld) {
+    console.log(`  - ${s.name} (NIS ${s.nis}, kelas id ${s.classId})`);
+  }
+  console.log(
+    `Total siswa ${report.apply ? "sesudah" : "akan menjadi"}: ${report.totalAfter}`,
+  );
+  if (!report.apply && report.merged > 0) {
+    console.log(
+      "\nIni baru simulasi. Untuk benar-benar menggabungkan, jalankan lagi dengan --apply.",
+    );
+  }
+  if (report.pairsFound === 0 && report.skipped.length === 0) {
+    console.log("\nTidak ada pasangan ganda — tidak ada yang perlu digabungkan.");
+  }
+}
+
+async function main() {
+  const apply = process.argv.includes("--apply");
+  const databaseUrl = process.env.DATABASE_URL ?? "./data/gezyteach.db";
+
+  const { Database } = await import("bun:sqlite");
+  const { drizzle } = await import("drizzle-orm/bun-sqlite");
+  const schema = await import("../src/db/schema");
+
+  const sqlite = new Database(databaseUrl, { create: false });
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const dbx = drizzle(sqlite, { schema });
+
+  if (apply && databaseUrl !== ":memory:") {
+    const stamp = new Date()
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace("T", "-")
+      .slice(0, 15);
+    const backupPath = `${databaseUrl}.bak-merge-${stamp}`;
+    // VACUUM INTO membuat salinan konsisten (termasuk isi WAL).
+    sqlite.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}';`);
+    console.log(`Cadangan database dibuat: ${backupPath}`);
+  }
+
+  const report = await mergeStudentDuplicates(dbx, { apply });
+  printReport(report);
+  sqlite.close();
+}
+
+if (import.meta.main) {
+  main().catch((e) => {
+    console.error(
+      `Gagal: ${e instanceof Error ? e.message : "kesalahan tidak dikenal"}`,
+    );
+    process.exit(1);
+  });
+}
