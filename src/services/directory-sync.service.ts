@@ -745,6 +745,37 @@ async function upsertStudent(
       return null;
     }
   }
+  if (!existing && nis && /^\d+$/.test(nis)) {
+    // Format lama lain yang ditemukan di live: NISN yang nol depannya
+    // hilang (lokal "137920731", pusat "0137920731") bekas tersimpan
+    // sebagai angka. Cocokkan bentuk tanpa nol depan di kelas yang
+    // sama, hanya bila tepat satu baris dan belum terhubung ke pusat.
+    const stripped = nis.replace(/^0+/, "");
+    if (stripped && stripped !== nis) {
+      const candidates = (
+        await dbx
+          .select()
+          .from(students)
+          .where(
+            and(eq(students.classId, localClassId), eq(students.nis, stripped)),
+          )
+      ).filter((row) => row.directoryStudentId === null);
+      if (candidates.length === 1) {
+        existing = candidates[0];
+      } else if (candidates.length > 1) {
+        errors.push({
+          entitas: "siswa",
+          kunci: nis,
+          pesan:
+            `Ada ${candidates.length} siswa lokal di kelas ini dengan NIS "${stripped}" ` +
+            `(nol depan hilang). Tidak bisa dipastikan mana yang sama ` +
+            `dengan ${s.name} dari pusat — bersihkan dulu data gandanya, lalu sync lagi.`,
+        });
+        bump(counts, "siswa", "gagal");
+        return null;
+      }
+    }
+  }
   if (existing) {
     const needsUpdate =
       existing.name !== s.name ||

@@ -3,8 +3,10 @@
  *
  * Latar: NIS siswa lama di Teach berformat "NISN/NIS-lokal"
  * (mis. "0125774157/10127"), sedangkan Directory GezyLogin mengirim
- * NISN saja ("0125774157"). Sync pertama karena itu tidak mengenali
- * siswa lama dan membuat baris baru untuk siswa yang sama:
+ * NISN saja ("0125774157"). Sebagian siswa lama lain NIS-nya NISN
+ * yang nol depannya hilang (mis. "137920731", 9 digit). Sync pertama
+ * karena itu tidak mengenali siswa lama dan membuat baris baru untuk
+ * siswa yang sama:
  * - baris LAMA: directory_student_id NULL, nis "NISN/NIS-lokal",
  *   memegang riwayat nilai/absensi/catatan anekdot + login_id/PIN.
  * - baris BARU: directory_student_id terisi, nis "NISN", kosong.
@@ -48,10 +50,13 @@ import type { db as appDb } from "../src/db";
 type DbLike = typeof appDb;
 type StudentRow = typeof students.$inferSelect;
 
+export type MergeRule = "garis-miring" | "nol-depan" | "persis";
+
 export type MergePair = {
   oldRow: StudentRow;
   newRow: StudentRow;
-  prefix: string;
+  centreNis: string;
+  rule: MergeRule;
 };
 
 export type MergeSkip = {
@@ -64,9 +69,11 @@ export type MergeReport = {
   apply: boolean;
   totalBefore: number;
   pairsFound: number;
+  pairsByRule: Record<MergeRule, number>;
   merged: number;
   skipped: MergeSkip[];
   unpairedOld: StudentRow[];
+  otherOld: StudentRow[];
   totalAfter: number;
 };
 
@@ -98,6 +105,32 @@ async function referenceCounts(
 }
 
 /**
+ * NIS pusat yang mungkin menjadi pasangan baris lama ini, atau null
+ * bila format NIS lama tidak dikenali. Dua format lama yang ditemukan
+ * di live:
+ * - "NISN/NIS-lokal" (mis. "0125774157/10127") -> NISN sebelum "/".
+ * - NISN yang nol depannya hilang (mis. "137920731", 9 digit, bekas
+ *   tersimpan sebagai angka) -> ditambah nol di depan sampai 10 digit.
+ */
+function centreNisFor(
+  oldRow: StudentRow,
+): { centreNis: string; rule: MergeRule } | null {
+  const nis = (oldRow.nis ?? "").trim();
+  if (!nis) return null;
+  if (nis.includes("/")) {
+    const prefix = nis.split("/")[0]?.trim() ?? "";
+    if (!prefix) return null;
+    const centreNis = /^\d+$/.test(prefix) ? prefix.padStart(10, "0") : prefix;
+    return { centreNis, rule: "garis-miring" };
+  }
+  if (/^\d+$/.test(nis)) {
+    const centreNis = nis.padStart(10, "0");
+    return { centreNis, rule: centreNis === nis ? "persis" : "nol-depan" };
+  }
+  return null;
+}
+
+/**
  * Temukan + (bila apply) gabungkan pasangan siswa ganda.
  * Dry-run (apply=false) tidak menulis apa pun.
  */
@@ -108,45 +141,48 @@ export async function mergeStudentDuplicates(
   const all = await dbx.select().from(students);
   const totalBefore = all.length;
 
-  const oldCandidates = all.filter(
-    (s) => s.directoryStudentId === null && s.nis !== null && s.nis.includes("/"),
-  );
+  const oldRows = all.filter((s) => s.directoryStudentId === null);
   const newCandidates = all.filter((s) => s.directoryStudentId !== null);
 
   const pairs: MergePair[] = [];
   const skipped: MergeSkip[] = [];
   const unpairedOld: StudentRow[] = [];
+  const otherOld: StudentRow[] = [];
 
-  // Kelompokkan baris lama per (kelas, prefix) untuk mendeteksi ambigu:
-  // dua baris lama dengan prefix sama di kelas yang sama tidak boleh
-  // ditebak mana pasangannya.
+  // Kelompokkan baris lama per (kelas, NIS pusat) untuk mendeteksi
+  // ambigu: dua baris lama yang memetakan ke NIS pusat yang sama di
+  // kelas yang sama tidak boleh ditebak mana pasangannya.
   const oldByKey = new Map<string, StudentRow[]>();
-  for (const oldRow of oldCandidates) {
-    const prefix = (oldRow.nis ?? "").split("/")[0]?.trim() ?? "";
-    const key = `${oldRow.classId}:${prefix}`;
+  const centreByOldId = new Map<number, { centreNis: string; rule: MergeRule }>();
+  for (const oldRow of oldRows) {
+    const centre = centreNisFor(oldRow);
+    if (!centre) {
+      otherOld.push(oldRow);
+      continue;
+    }
+    centreByOldId.set(oldRow.id, centre);
+    const key = `${oldRow.classId}:${centre.centreNis}`;
     oldByKey.set(key, [...(oldByKey.get(key) ?? []), oldRow]);
   }
 
-  for (const oldRow of oldCandidates) {
-    const prefix = (oldRow.nis ?? "").split("/")[0]?.trim() ?? "";
-    if (!prefix) {
-      unpairedOld.push(oldRow);
-      continue;
-    }
-    const sameKeyOld = oldByKey.get(`${oldRow.classId}:${prefix}`) ?? [];
+  for (const oldRow of oldRows) {
+    const centre = centreByOldId.get(oldRow.id);
+    if (!centre) continue;
+    const { centreNis, rule } = centre;
+    const sameKeyOld = oldByKey.get(`${oldRow.classId}:${centreNis}`) ?? [];
     if (sameKeyOld.length > 1) {
       skipped.push({
         oldRow,
         newRow: null,
         reason:
           `ambigu: ada ${sameKeyOld.length} baris lama di kelas yang sama ` +
-          `dengan NIS berawalan "${prefix}/" (${sameKeyOld.map((r) => r.nis).join(", ")}). ` +
+          `yang memetakan ke NIS pusat "${centreNis}" (${sameKeyOld.map((r) => r.nis).join(", ")}). ` +
           `Perlu dibersihkan manual.`,
       });
       continue;
     }
     const matches = newCandidates.filter(
-      (s) => s.classId === oldRow.classId && s.nis === prefix,
+      (s) => s.classId === oldRow.classId && s.nis === centreNis,
     );
     if (matches.length === 0) {
       unpairedOld.push(oldRow);
@@ -157,12 +193,12 @@ export async function mergeStudentDuplicates(
         oldRow,
         newRow: null,
         reason:
-          `ambigu: ada ${matches.length} baris baru di kelas yang sama dengan NIS "${prefix}". ` +
+          `ambigu: ada ${matches.length} baris baru di kelas yang sama dengan NIS "${centreNis}". ` +
           `Perlu dibersihkan manual.`,
       });
       continue;
     }
-    pairs.push({ oldRow, newRow: matches[0] as StudentRow, prefix });
+    pairs.push({ oldRow, newRow: matches[0] as StudentRow, centreNis, rule });
   }
 
   let merged = 0;
@@ -189,7 +225,7 @@ export async function mergeStudentDuplicates(
         tx.update(students)
           .set({
             directoryStudentId: pair.newRow.directoryStudentId,
-            nis: pair.prefix,
+            nis: pair.centreNis,
             name: pair.newRow.name,
             gender: pair.newRow.gender,
             active: pair.newRow.active,
@@ -202,13 +238,22 @@ export async function mergeStudentDuplicates(
     merged += 1;
   }
 
+  const pairsByRule: Record<MergeRule, number> = {
+    "garis-miring": 0,
+    "nol-depan": 0,
+    persis: 0,
+  };
+  for (const pair of pairs) pairsByRule[pair.rule] += 1;
+
   return {
     apply: opts.apply,
     totalBefore,
     pairsFound: pairs.length,
+    pairsByRule,
     merged,
     skipped,
     unpairedOld,
+    otherOld,
     totalAfter: totalBefore - merged,
   };
 }
@@ -220,7 +265,12 @@ function printReport(report: MergeReport) {
       : "=== Penggabungan siswa ganda (dry-run — tidak menulis apa pun) ===",
   );
   console.log(`Total siswa sebelum : ${report.totalBefore}`);
-  console.log(`Pasangan ditemukan  : ${report.pairsFound}`);
+  console.log(
+    `Pasangan ditemukan  : ${report.pairsFound} ` +
+      `(format NISN/NIS-lokal: ${report.pairsByRule["garis-miring"]}, ` +
+      `nol depan hilang: ${report.pairsByRule["nol-depan"]}, ` +
+      `NIS persis: ${report.pairsByRule.persis})`,
+  );
   console.log(
     `${report.apply ? "Digabung            " : "Akan digabung       "}: ${report.merged}`,
   );
@@ -233,6 +283,14 @@ function printReport(report: MergeReport) {
   console.log(`Siswa lama tanpa pasangan di pusat: ${report.unpairedOld.length}`);
   for (const s of report.unpairedOld) {
     console.log(`  - ${s.name} (NIS ${s.nis}, kelas id ${s.classId})`);
+  }
+  if (report.otherOld.length > 0) {
+    console.log(
+      `Siswa lama format NIS tidak dikenali: ${report.otherOld.length}`,
+    );
+    for (const s of report.otherOld) {
+      console.log(`  - ${s.name} (NIS ${s.nis}, kelas id ${s.classId})`);
+    }
   }
   console.log(
     `Total siswa ${report.apply ? "sesudah" : "akan menjadi"}: ${report.totalAfter}`,

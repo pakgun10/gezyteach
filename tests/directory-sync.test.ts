@@ -667,6 +667,43 @@ describe("pencocokan NIS format lama (NISN/NIS-lokal)", () => {
     expect(rows[0].pinHash).toBe("hash-pin-lama");
   });
 
+  test("siswa lokal nis \"137920731\" (nol depan hilang) dikenali dari nis pusat \"0137920731\"", async () => {
+    const { classes, students } = await import("../src/db/schema");
+    const [kelas71] = await db.select().from(classes).where(eq(classes.code, "7.1"));
+    const [lama] = await db
+      .insert(students)
+      .values({
+        classId: kelas71.id,
+        nis: "137920731",
+        name: "Abidzar Lama",
+        gender: "L",
+        active: true,
+        loginId: "10299",
+        pinHash: "hash-pin-abidzar",
+      })
+      .returning({ id: students.id });
+
+    const report = await sync.runDirectorySync({
+      dryRun: false,
+      triggeredBy: { id: 1, name: "Admin Uji" },
+      fetchFn: stubFetch(
+        [{ sub: "32", name: "ABIDZAR ZAFRAN MAULANA", username: "0137920731", nis: "0137920731", joined_at: "2026-07-01" }],
+        {
+          "32": { sub: "32", name: "ABIDZAR ZAFRAN MAULANA", username: "0137920731", roles: ["murid"], status: "aktif", jenis_kelamin: "L", identities: [{ type: "NIS", value: "0137920731" }] },
+        },
+      ),
+    });
+    expect(report.status).toBe("selesai");
+    expect(report.counts["siswa"]?.dibuat ?? 0).toBe(0);
+    expect(report.counts["siswa"]?.diperbarui).toBe(1);
+    const rows = await db.select().from(students).where(eq(students.nis, "0137920731"));
+    expect(rows.length).toBe(1);
+    expect(rows[0].id).toBe(lama.id);
+    expect(rows[0].directoryStudentId).toBe(32);
+    expect(rows[0].loginId).toBe("10299");
+    expect(rows[0].pinHash).toBe("hash-pin-abidzar");
+  });
+
   test("dua kandidat awalan yang sama: ambigu, tidak menebak, tidak membuat ganda", async () => {
     const { classes, students } = await import("../src/db/schema");
     const [kelas71] = await db.select().from(classes).where(eq(classes.code, "7.1"));

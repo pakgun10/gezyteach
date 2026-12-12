@@ -90,6 +90,25 @@ beforeAll(async () => {
   await db.insert(scores).values({ studentId: oldAfifaId, assessmentPlanId: plan.id, value: 90 });
   await db.insert(attendance).values({ studentId: oldAfifaId, scheduleId: schedule.id, date: "2026-12-10", status: "H" });
 
+  // Pasangan nol depan hilang: lama 9 digit, baru 10 digit.
+  await db.insert(students).values([
+    {
+      classId: kelas81.id,
+      nis: "137920731",
+      name: "Abidzar Lama",
+      active: true,
+      loginId: "10299",
+      pinHash: "hash-pin-abidzar",
+    },
+    {
+      classId: kelas81.id,
+      nis: "0137920731",
+      name: "ABIDZAR ZAFRAN MAULANA",
+      active: true,
+      directoryStudentId: 293,
+    },
+  ]);
+
   // Siswa lama tanpa pasangan di pusat.
   await db.insert(students).values({
     classId: kelas81.id,
@@ -148,14 +167,16 @@ describe("penggabungan siswa ganda", () => {
     const { students } = await import("../src/db/schema");
     const report = await merge.mergeStudentDuplicates(db, { apply: false });
     expect(report.totalBefore).toBe(totalAwal);
-    expect(report.pairsFound).toBe(2); // Afifa + pasangan berriwayat
-    expect(report.merged).toBe(1); // hanya Afifa yang aman digabung
+    expect(report.pairsFound).toBe(3); // Afifa + nol depan + pasangan berriwayat
+    expect(report.pairsByRule["garis-miring"]).toBe(2);
+    expect(report.pairsByRule["nol-depan"]).toBe(1);
+    expect(report.merged).toBe(2); // Afifa + nol depan yang aman digabung
     expect(report.skipped.length).toBe(3); // 1 berriwayat + 2 ambigu
     expect(report.skipped.some((s) => s.reason.includes("riwayat"))).toBe(true);
     expect(report.skipped.filter((s) => s.reason.includes("ambigu")).length).toBe(2);
     expect(report.unpairedOld.length).toBe(1);
     expect(report.unpairedOld[0]?.name).toBe("Siswa Tanpa Pasangan");
-    expect(report.totalAfter).toBe(totalAwal - 1);
+    expect(report.totalAfter).toBe(totalAwal - 2);
     // DB tidak berubah.
     expect((await db.select().from(students)).length).toBe(totalAwal);
     const [oldRow] = await db.select().from(students).where(eq(students.id, oldAfifaId));
@@ -174,7 +195,7 @@ describe("penggabungan siswa ganda", () => {
     expect(proc.exitCode).toBe(0);
     const out = proc.stdout.toString();
     expect(out).toContain("dry-run");
-    expect(out).toContain("Pasangan ditemukan  : 2");
+    expect(out).toContain("Pasangan ditemukan  : 3");
     expect(out).toContain("Siswa Tanpa Pasangan");
     const { students } = await import("../src/db/schema");
     expect((await db.select().from(students)).length).toBe(totalAwal);
@@ -183,8 +204,8 @@ describe("penggabungan siswa ganda", () => {
   test("apply: identitas pusat pindah ke baris lama, riwayat utuh, baris baru hilang", async () => {
     const { students, scores, attendance } = await import("../src/db/schema");
     const report = await merge.mergeStudentDuplicates(db, { apply: true });
-    expect(report.merged).toBe(1);
-    expect(report.totalAfter).toBe(totalAwal - 1);
+    expect(report.merged).toBe(2);
+    expect(report.totalAfter).toBe(totalAwal - 2);
 
     const [mergedRow] = await db.select().from(students).where(eq(students.id, oldAfifaId));
     expect(mergedRow.directoryStudentId).toBe(292);
@@ -211,7 +232,17 @@ describe("penggabungan siswa ganda", () => {
       .where(eq(attendance.studentId, oldAfifaId));
     expect(absen.length).toBe(1);
     // Pasangan berriwayat + ambigu + tanpa pasangan tidak berubah.
-    expect((await db.select().from(students)).length).toBe(totalAwal - 1);
+    expect((await db.select().from(students)).length).toBe(totalAwal - 2);
+    // Pasangan nol depan: baris lama kini ber-NIS pusat + terhubung,
+    // login/PIN utuh, baris baru hilang.
+    const abidzar = await db
+      .select()
+      .from(students)
+      .where(eq(students.nis, "0137920731"));
+    expect(abidzar.length).toBe(1);
+    expect(abidzar[0].directoryStudentId).toBe(293);
+    expect(abidzar[0].loginId).toBe("10299");
+    expect(abidzar[0].pinHash).toBe("hash-pin-abidzar");
   });
 
   test("jalan kedua idempotent: tidak ada lagi yang digabung", async () => {
