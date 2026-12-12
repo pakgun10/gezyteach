@@ -349,23 +349,44 @@ describe("end-to-end dengan IdP tiruan", () => {
     expect(await cb.text()).toContain("tidak ditemukan atau sudah kedaluwarsa");
   });
 
-  test("NIP tidak terdaftar di Teach -> ditolak, tanpa akun baru", async () => {
+  test("NIP belum ada di Teach -> akun dibuat otomatis (JIT), langsung masuk", async () => {
     const cb = await runSsoFlow({
       sub: "99",
-      name: "Orang Asing",
+      name: "Orang Baru",
       username: TEST_NIP_UNKNOWN,
       roles: ["guru"],
     });
-    expect(cb.status).toBe(403);
-    expect(cb.headers.get("Set-Cookie")).toBeNull();
-    expect(await cb.text()).toContain("belum terdaftar di GezyTeach");
+    expect(cb.status).toBe(302);
+    expect(cb.headers.get("Location")).toBe("/app");
+    expect(cb.headers.get("Set-Cookie") ?? "").toContain("gezyteach_session=");
     const { users } = await import("../src/db/schema");
     const { eq } = await import("drizzle-orm");
-    const rows = await db
+    const [row] = await db
       .select()
       .from(users)
       .where(eq(users.nip, TEST_NIP_UNKNOWN));
-    expect(rows.length).toBe(0);
+    expect(row).toBeDefined();
+    expect(row.name).toBe("Orang Baru");
+    expect(row.role).toBe("guru");
+    // Email penanda (userinfo GezyLogin tidak menyertakan email).
+    expect(row.email).toBe(`${TEST_NIP_UNKNOWN}@sso.gezyteach.invalid`);
+  });
+
+  test("akun JIT tidak bisa masuk lewat email + kata sandi", async () => {
+    const body = new URLSearchParams({
+      email: `${TEST_NIP_UNKNOWN}@sso.gezyteach.invalid`,
+      password: "apa-saja",
+    });
+    const res = await appFetch(
+      new Request("http://localhost/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+        redirect: "manual",
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get("Set-Cookie")).toBeNull();
   });
 
   test("peran murid -> ditolak 403", async () => {

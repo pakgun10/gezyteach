@@ -17,7 +17,11 @@ const timestamps = {
     .default(sql`(unixepoch('now') * 1000)`),
 };
 
-/** Guru/pengguna aplikasi. Role "admin" bisa mengelola user lain. */
+/** Guru/pengguna aplikasi. Role "admin" bisa mengelola user lain.
+ * `directoryUserId` / `directoryStatus` diisi oleh sinkronisasi
+ * Directory (pilot Fase 1, 12 Des 2026) — lihat
+ * docs/sinkronisasi-directory.md. `directoryStatus='nonaktif'` berarti
+ * pengguna dinonaktifkan di pusat dan ditolak login di Teach. */
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
@@ -27,6 +31,10 @@ export const users = sqliteTable("users", {
   role: text("role", { enum: ["admin", "guru"] })
     .notNull()
     .default("guru"),
+  /** Id pengguna di GezyLogin (Directory). NULL = belum dipetakan sync. */
+  directoryUserId: integer("directory_user_id"),
+  /** Status pengguna di pusat: 'aktif' | 'nonaktif'. */
+  directoryStatus: text("directory_status").notNull().default("aktif"),
   ...timestamps,
 });
 
@@ -126,6 +134,12 @@ export const classes = sqliteTable("classes", {
   name: text("name").notNull(),
   level: text("level"),
   academicYear: text("academic_year"),
+  /** Id kelas di GezyLogin (Directory). NULL = kelas lokal, bukan dari sync. */
+  directoryClassId: integer("directory_class_id"),
+  /** Kode kanonis pusat, mis. "7.1". */
+  code: text("code"),
+  /** Status di pusat: 'ACTIVE' | 'ARCHIVED'. */
+  status: text("status").notNull().default("ACTIVE"),
   ...timestamps,
 });
 
@@ -145,6 +159,8 @@ export const students = sqliteTable(
     loginId: text("login_id").unique(),
     /** Hash PIN login siswa. Null = akun belum diaktifkan oleh guru. */
     pinHash: text("pin_hash"),
+    /** Id siswa (pengguna) di GezyLogin (Directory). NULL = belum dipetakan sync. */
+    directoryStudentId: integer("directory_student_id"),
     ...timestamps,
   },
   (table) => [unique().on(table.classId, table.nis)],
@@ -342,6 +358,98 @@ export const anecdotalDevelopmentThresholds = sqliteTable("anecdotal_development
   id: integer("id").primaryKey({ autoIncrement: true }),
   category: text("category", { enum: ["BT", "MT", "MB", "SM"] }).notNull().unique(),
   minimumPositiveCount: integer("minimum_positive_count").notNull(),
+  ...timestamps,
+});
+
+// ---------------------------------------------------------------------------
+// Sinkronisasi Directory GezyLogin (pilot Fase 1, 12 Des 2026)
+// ---------------------------------------------------------------------------
+
+/**
+ * Mapel dari GezyLogin (Directory). Teach sebelumnya tidak punya tabel
+ * mapel — mapel hanya teks bebas di schedules.subject. Tabel ini adalah
+ * daftar rujukan + sumber pemetaan kode -> nama; schedules.subject
+ * tetap teks bebas pada pilot ini.
+ */
+export const subjects = sqliteTable(
+  "subjects",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Id mapel di GezyLogin (Directory). */
+    directorySubjectId: integer("directory_subject_id"),
+    /** Kode kanonis pusat, mis. "MTK". */
+    code: text("code").notNull(),
+    /** Nama dari pusat, mis. "Matematika (Umum)". */
+    name: text("name").notNull(),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    ...timestamps,
+  },
+  (table) => [
+    unique().on(table.directorySubjectId),
+    unique().on(table.code),
+  ],
+);
+
+/**
+ * Penugasan guru dari pusat ("benih jadwal"). BUKAN schedules:
+ * Directory tidak punya hari/jam/ruang, jadi penugasan disimpan di sini
+ * untuk dilengkapi guru menjadi jadwal. Baris untuk satu periode yang
+ * tidak muncul lagi di pusat dihapus saat sync periode itu (hanya tabel
+ * ini yang boleh dihapus sync — tidak ada data khas aplikasi yang
+ * bergantung padanya).
+ */
+export const directoryTeacherAssignments = sqliteTable(
+  "directory_teacher_assignments",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Id penugasan di GezyLogin (Directory). */
+    directoryAssignmentId: integer("directory_assignment_id").notNull(),
+    teacherUserId: integer("teacher_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    classId: integer("class_id")
+      .notNull()
+      .references(() => classes.id, { onDelete: "cascade" }),
+    /** Kode mapel pusat, mis. "MTK". */
+    subjectCode: text("subject_code").notNull(),
+    /** Nama mapel dari pusat. */
+    subjectName: text("subject_name"),
+    academicYear: text("academic_year"),
+    /** Semester Teach: "1" (Ganjil) atau "2" (Genap). */
+    semester: text("semester"),
+    ...timestamps,
+  },
+  (table) => [unique().on(table.directoryAssignmentId)],
+);
+
+/**
+ * Catatan tiap kali sinkronisasi Directory dijalankan. Satu baris =
+ * satu kali tekan tombol (atau satu panggilan API). `counts` dan
+ * `errors` adalah JSON: { entitas: { dibuat, diperbarui, dilewati,
+ * gagal } } dan [{ entitas, kunci, pesan }]. `lastEventId` dicatat
+ * untuk umpan inkremental /changes di masa depan (pilot ini selalu
+ * sync penuh, jadi nilainya 0).
+ */
+export const syncRuns = sqliteTable("sync_runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  triggeredByUserId: integer("triggered_by_user_id").references(
+    () => users.id,
+    { onDelete: "set null" },
+  ),
+  triggeredByName: text("triggered_by_name").notNull(),
+  /** 'full' = sync penuh; 'dry_run' = hanya simulasi, tidak menulis. */
+  mode: text("mode").notNull(),
+  /** 'berjalan' | 'selesai' | 'gagal'. */
+  status: text("status").notNull(),
+  /** JSON jumlah per entitas. */
+  counts: text("counts").notNull(),
+  /** JSON daftar error. */
+  errors: text("errors").notNull(),
+  lastEventId: integer("last_event_id"),
+  startedAt: integer("started_at")
+    .notNull()
+    .default(sql`(unixepoch('now') * 1000)`),
+  finishedAt: integer("finished_at"),
   ...timestamps,
 });
 

@@ -12,6 +12,15 @@ import type { UserRole } from "./auth.service";
  * `docs/sso-gezylogin.md` dan panduan integrasi GezyLogin
  * (`docs/integrasi-klien.md` di repo gezysso).
  *
+ * PENGECUALIAN (pilot sync Directory, 12 Des 2026): bila
+ * GEZYLOGIN_CLIENT_SECRET diisi (Teach dijadikan klien confidential
+ * di Panel Admin GezyLogin agar bisa memakai Directory API), secret itu
+ * JUGA dikirim pada penukaran authorization code — GezyLogin 1.21.0
+ * mewajibkan secret untuk klien confidential. Tanpa secret, klien
+ * confidential ditolak invalid_client di grant ini. Secret hanya hidup
+ * di server (env VPS), tidak pernah dikirim ke browser dan tidak pernah
+ * dicatat di log.
+ *
  * Prinsip keamanan di sini:
  * - `state` + PKCE `code_verifier` dibuat acak per login dan disimpan
  *   di tabel `sso_states` (server, SQLite lokal) — bukan di cookie
@@ -35,12 +44,16 @@ export function ssoConfig() {
   ).replace(/\/$/, "");
   const clientId = process.env.GEZYLOGIN_CLIENT_ID ?? "gezyteach";
   const publicBaseUrl = (
-    process.env.GEZYTEACH_PUBLIC_URL ?? "https://teach.gezytech.web.id"
+    process.env.GEZYTEACH_PUBLIC_URL ?? "https://teach.pakgun.web.id"
   ).replace(/\/$/, "");
   // redirect_uri harus SAMA PERSIS dengan yang terdaftar di GezyLogin.
   const redirectUri =
     process.env.GEZYLOGIN_REDIRECT_URI ?? `${publicBaseUrl}/auth/callback`;
-  return { baseUrl, clientId, publicBaseUrl, redirectUri };
+  // Secret antar-server (opsional): hanya terisi bila Teach dijadikan
+  // klien confidential untuk Directory API (pilot sync, 12 Des 2026).
+  // Tanpa ini Teach tetap klien public dan SSO jalan seperti biasa.
+  const clientSecret = process.env.GEZYLOGIN_CLIENT_SECRET ?? "";
+  return { baseUrl, clientId, publicBaseUrl, redirectUri, clientSecret };
 }
 
 // ---------------------------------------------------------------------------
@@ -187,6 +200,8 @@ export async function exchangeCodeForUserinfo(opts: {
   redirectUri: string;
   code: string;
   codeVerifier: string;
+  /** Secret klien bila Teach berstatus confidential (lihat ssoConfig). */
+  clientSecret?: string;
   fetchFn?: typeof fetch;
 }): Promise<
   { ok: true; userinfo: GezyLoginUserinfo } | { ok: false; error: SsoExchangeError }
@@ -204,6 +219,9 @@ export async function exchangeCodeForUserinfo(opts: {
         client_id: opts.clientId,
         redirect_uri: opts.redirectUri,
         code_verifier: opts.codeVerifier,
+        // Klien confidential WAJIB mengirim secret di grant ini; klien
+        // public tidak mengirim apa-apa (field dihilangkan).
+        ...(opts.clientSecret ? { client_secret: opts.clientSecret } : {}),
       }),
     });
   } catch {
@@ -327,8 +345,7 @@ export type TeachUserRow = typeof users.$inferSelect;
  * GezyLogin untuk guru adalah NIP, sama dengan users.nip di Teach),
  * lalu lewat email bila userinfo menyediakannya (userinfo GezyLogin
  * 1.22.0 tidak menyertakan email, jadi jalur ini hampir tidak pernah
- * terpakai — NIP adalah kunci utamanya). Tidak ketemu = null; pemanggil
- * harus menolak login, JANGAN membuat akun baru otomatis.
+ * terpakai — NIP adalah kunci utamanya). Tidak ketemu = null.
  */
 export async function findTeachUser(
   userinfo: GezyLoginUserinfo,
@@ -347,4 +364,51 @@ export async function findTeachUser(
     if (byEmail) return byEmail;
   }
   return null;
+}
+
+/**
+ * Pembuatan akun otomatis / JIT provisioning (12 Des 2026, atas
+ * permintaan Mas Zidan: "satu data" — guru tidak harus didaftarkan
+ * dulu di Teach sebelum bisa masuk lewat SSO).
+ *
+ * Dipanggil hanya SETELAH GezyLogin memastikan identitas (authorize +
+ * token + userinfo lolos) dan peran diizinkan (guru/admin/superadmin).
+ * Murid dan peran lain sudah ditolak sebelum sampai ke sini.
+ *
+ * Aturan akun yang dibuat otomatis:
+ * - NIP = username GezyLogin; nama = nama dari GezyLogin; peran =
+ *   hasil pemetaan peran GezyLogin (sumber kebenaran peran).
+ * - Email: pakai email userinfo bila ada; GezyLogin 1.22.0 tidak
+ *   menyertakan email, jadi dipakai penanda `<nip>@sso.gezyteach.invalid`
+ *   (domain .invalid memang bukan alamat sungguhan — admin wajib
+ *   menggantinya dengan email asli bila Teach perlu mengirim email
+ *   ke guru itu). Penanda ini unik per NIP dan tidak akan bentrok.
+ * - Kata sandi: hash acak yang tidak bisa ditebak — akun JIT TIDAK
+ *   bisa masuk lewat form email + kata sandi sampai admin menetapkan
+ *   kata sandi untuknya. Login hanya lewat SSO.
+ * - Data khas Teach (mata pelajaran, kelas yang diajar) TETAP harus
+ *   diisi admin sesudahnya; SSO tidak bisa mengarang data itu.
+ *
+ * Mengembalikan akun + apakah akun ini baru dibuat.
+ */
+export async function findOrProvisionTeachUser(
+  userinfo: GezyLoginUserinfo,
+  role: UserRole,
+): Promise<{ user: TeachUserRow; created: boolean }> {
+  const existing = await findTeachUser(userinfo);
+  if (existing) return { user: existing, created: false };
+
+  const nip = userinfo.username.trim();
+  const name = userinfo.name?.trim() || nip;
+  const email = userinfo.email?.trim() || `${nip}@sso.gezyteach.invalid`;
+  // Hash acak yang tidak bisa ditebak siapa pun (bukan kata sandi).
+  const passwordHash = await Bun.password.hash(
+    `sso-jit-tidak-ada-sandi:${crypto.randomUUID()}`,
+  );
+  const [created] = await db
+    .insert(users)
+    .values({ name, email, nip, passwordHash, role })
+    .returning();
+  if (!created) throw new Error("Gagal membuat akun Teach (JIT)");
+  return { user: created, created: true };
 }

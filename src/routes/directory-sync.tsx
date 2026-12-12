@@ -1,0 +1,242 @@
+import { Hono } from "hono";
+import { Alert } from "../components/Alert";
+import { Layout } from "../components/Layout";
+import type { SessionUser } from "../services/auth.service";
+import { logActivity } from "../services/activity-log.service";
+import {
+  directoryConfig,
+  listSyncRuns,
+  runDirectorySync,
+  type SyncCounts,
+} from "../services/directory-sync.service";
+
+type AppContext = {
+  Variables: { user: SessionUser };
+};
+
+export const directorySyncRoutes = new Hono<AppContext>();
+
+function formatCounts(counts: SyncCounts): string {
+  return Object.entries(counts)
+    .map(
+      ([entitas, c]) =>
+        `${entitas}: +${c.dibuat} dibuat, ~${c.diperbarui} diperbarui, ${c.dilewati} dilewati, ${c.gagal} gagal`,
+    )
+    .join(" | ");
+}
+
+function formatTime(ms: number | null | undefined): string {
+  if (!ms) return "-";
+  return new Date(ms).toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function SyncPage({
+  currentUser,
+  runs,
+  secretConfigured,
+  error,
+  success,
+}: {
+  currentUser: SessionUser;
+  runs: Awaited<ReturnType<typeof listSyncRuns>>;
+  secretConfigured: boolean;
+  error?: string;
+  success?: string;
+}) {
+  const last = runs[0];
+  return (
+    <Layout title="Sinkronisasi Data" user={currentUser} activeNav="sync">
+      <div class="flex items-center gap-2 mb-4">
+        <a href="/app" class="gt-subtle">
+          ‹
+        </a>
+        <h1 class="text-xl font-semibold">Sinkronisasi Data</h1>
+      </div>
+
+      {success && <Alert variant="success">{success}</Alert>}
+      {error && <Alert variant="error">{error}</Alert>}
+
+      <div class="gt-card p-4 mb-4">
+        <h2 class="font-medium mb-2">Data master dari GezyLogin</h2>
+        <p class="text-sm text-slate-600 dark:text-slate-300">
+          Menarik pengguna (guru), periode, mapel, kelas, siswa, dan
+          penugasan guru dari Directory GezyLogin. Satu arah, pusat yang
+          menang — hanya untuk data master. Jurnal, nilai, absensi, PIN
+          siswa, dan kata sandi <strong>tidak pernah</strong> disentuh
+          sinkronisasi.
+        </p>
+        <p class="text-sm mt-2">
+          Kredensial Directory:{" "}
+          {secretConfigured ? (
+            <strong>terkonfigurasi</strong>
+          ) : (
+            <strong>
+              belum dikonfigurasi — isi GEZYLOGIN_CLIENT_SECRET di env Teach
+            </strong>
+          )}
+        </p>
+        {last && (
+          <p class="text-sm mt-1">
+            Sync terakhir: {formatTime(last.finishedAt ?? last.startedAt)} —{" "}
+            {last.status} ({last.mode === "dry_run" ? "simulasi" : "penuh"})
+          </p>
+        )}
+        <form method="post" action="/app/admin/sync" class="mt-3 flex flex-wrap items-center gap-3">
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="dry_run" value="1" />
+            Simulasi saja (dry-run, tidak menulis apa pun)
+          </label>
+          <button type="submit" class="btn-submit" disabled={!secretConfigured}>
+            Sinkronisasi sekarang
+          </button>
+        </form>
+        {!secretConfigured && (
+          <p class="text-sm mt-2 text-slate-500">
+            Tombol di atas aktif setelah secret dibuat di Panel Admin
+            GezyLogin (Klien Aplikasi → GezyTeach → rotasi client_secret)
+            dan disimpan di env VPS Teach. Lihat
+            docs/sinkronisasi-directory.md.
+          </p>
+        )}
+      </div>
+
+      <div class="gt-card p-4">
+        <h2 class="font-medium mb-3">Riwayat sinkronisasi</h2>
+        {runs.length === 0 ? (
+          <p class="text-sm text-slate-500">Belum pernah sinkronisasi.</p>
+        ) : (
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-left text-slate-500">
+                  <th class="py-2 pr-3">Waktu</th>
+                  <th class="py-2 pr-3">Pemicu</th>
+                  <th class="py-2 pr-3">Mode</th>
+                  <th class="py-2 pr-3">Status</th>
+                  <th class="py-2 pr-3">Hasil</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((r) => (
+                  <tr class="border-t border-slate-200 dark:border-white/10 align-top">
+                    <td class="py-2 pr-3 whitespace-nowrap">
+                      {formatTime(r.finishedAt ?? r.startedAt)}
+                    </td>
+                    <td class="py-2 pr-3">{r.triggeredByName}</td>
+                    <td class="py-2 pr-3">
+                      {r.mode === "dry_run" ? "simulasi" : "penuh"}
+                    </td>
+                    <td class="py-2 pr-3">{r.status}</td>
+                    <td class="py-2 pr-3">
+                      <div>{formatCounts(r.counts)}</div>
+                      {r.errors.length > 0 && (
+                        <ul class="mt-1 list-disc pl-4 text-red-600 dark:text-red-400">
+                          {r.errors.slice(0, 5).map((e) => (
+                            <li>
+                              [{e.entitas}] {e.kunci}: {e.pesan}
+                            </li>
+                          ))}
+                          {r.errors.length > 5 && (
+                            <li>…dan {r.errors.length - 5} error lainnya.</li>
+                          )}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Layout>
+  );
+}
+
+directorySyncRoutes.get("/app/admin/sync", async (c) => {
+  const user = c.get("user");
+  const runs = await listSyncRuns(20);
+  const secretConfigured = Boolean(directoryConfig().clientSecret);
+  return c.html(
+    <SyncPage
+      currentUser={user}
+      runs={runs}
+      secretConfigured={secretConfigured}
+      error={c.req.query("error") ?? undefined}
+      success={c.req.query("success") ?? undefined}
+    />,
+  );
+});
+
+directorySyncRoutes.post("/app/admin/sync", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.parseBody().catch(() => ({} as any));
+  const dryRun = body?.dry_run === "1" || body?.dry_run === "on";
+  const report = await runDirectorySync({
+    dryRun,
+    triggeredBy: { id: user.id, name: user.name },
+  });
+  await logActivity({
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    action: "sync_directory",
+    detail: `Sinkronisasi Directory (${dryRun ? "simulasi" : "penuh"}): ${report.status}. ${formatCounts(report.counts)}`,
+  });
+  if (report.status === "gagal") {
+    const first = report.errors[0];
+    return c.redirect(
+      `/app/admin/sync?error=${encodeURIComponent(
+        first?.pesan ?? "Sinkronisasi gagal.",
+      )}`,
+    );
+  }
+  return c.redirect(
+    `/app/admin/sync?success=${encodeURIComponent(
+      `Sinkronisasi ${dryRun ? "simulasi " : ""}selesai. ${formatCounts(report.counts)}`,
+    )}`,
+  );
+});
+
+// ---------- API JSON (untuk pemicu server-ke-server, mis. Panel Admin
+// GezyLogin di masa depan). requireAdmin dipasang di src/index.ts
+// (app.use("/api/v1/admin/*", requireAdmin)) — endpoint ini tidak bisa
+// dipanggil pengguna biasa maupun tanpa sesi. ----------
+directorySyncRoutes.post("/api/v1/admin/sync", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json().catch(() => ({} as any));
+  const dryRun = body?.dry_run === true || body?.dry_run === 1;
+  const report = await runDirectorySync({
+    dryRun,
+    triggeredBy: { id: user.id, name: user.name },
+  });
+  await logActivity({
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    action: "sync_directory",
+    detail: `Sinkronisasi Directory via API (${dryRun ? "simulasi" : "penuh"}): ${report.status}. ${formatCounts(report.counts)}`,
+  });
+  return c.json(
+    {
+      ok: report.status === "selesai",
+      mode: report.mode,
+      status: report.status,
+      counts: report.counts,
+      errors: report.errors,
+      run_id: report.runId,
+    },
+    report.status === "selesai" ? 200 : 500,
+  );
+});
+
+directorySyncRoutes.get("/api/v1/admin/sync/runs", async (c) => {
+  const runs = await listSyncRuns(20);
+  return c.json({ runs });
+});

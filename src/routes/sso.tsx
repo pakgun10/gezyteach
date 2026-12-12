@@ -12,7 +12,7 @@ import {
   createCodeChallenge,
   createCodeVerifier,
   exchangeCodeForUserinfo,
-  findTeachUser,
+  findOrProvisionTeachUser,
   mapGezyLoginRoles,
   randomToken,
   saveSsoState,
@@ -102,6 +102,7 @@ ssoRoutes.get("/auth/callback", async (c) => {
     redirectUri: cfg.redirectUri,
     code,
     codeVerifier: saved.codeVerifier,
+    clientSecret: cfg.clientSecret || undefined,
   });
   if (!exchanged.ok) {
     return c.html(loginPage({ ssoError: exchanged.error.message }), 400);
@@ -122,24 +123,39 @@ ssoRoutes.get("/auth/callback", async (c) => {
   }
 
   // Cocokkan ke pengguna Teach lewat NIP (username GezyLogin guru
-  // adalah NIP), lalu email bila ada. Tidak ketemu = tolak; JANGAN
-  // membuat akun Teach baru secara otomatis.
-  const localUser = await findTeachUser(userinfo);
-  if (!localUser) {
+  // adalah NIP), lalu email bila ada. Belum ada akunnya? Akun Teach
+  // dibuat otomatis dari data GezyLogin (JIT provisioning, 12 Des
+  // 2026) — guru tidak harus didaftarkan dulu di Teach. Peran dan
+  // identitas sudah dipastikan GezyLogin sebelum sampai ke sini.
+  const { user: localUser, created: jitCreated } =
+    await findOrProvisionTeachUser(userinfo, mappedRole);
+
+  // Akun nonaktif di pusat (ditandai sync Directory) tidak boleh masuk
+  // lewat SSO — sama seperti login email + kata sandi (auth.service).
+  if (localUser.directoryStatus === "nonaktif") {
     await logActivity({
-      userId: null,
-      userName: userinfo.name || userinfo.username,
-      userRole: null,
+      userId: localUser.id,
+      userName: localUser.name,
+      userRole: mappedRole,
       action: "login_gagal",
-      detail: `SSO GezyLogin ditolak: NIP ${userinfo.username} belum terdaftar di GezyTeach`,
+      detail: `SSO GezyLogin ditolak: akun nonaktif di GezyLogin (NIP ${userinfo.username})`,
     });
     return c.html(
       loginPage({
         ssoError:
-          "Akun GezyLogin Anda belum terdaftar di GezyTeach — hubungi admin.",
+          "Akun ini nonaktif di GezyLogin. Hubungi admin sekolah.",
       }),
       403,
     );
+  }
+  if (jitCreated) {
+    await logActivity({
+      userId: localUser.id,
+      userName: localUser.name,
+      userRole: mappedRole,
+      action: "login",
+      detail: `Akun Teach dibuat otomatis dari GezyLogin (SSO) untuk NIP ${userinfo.username}`,
+    });
   }
 
   // Peran di Teach mengikuti GezyLogin (sumber kebenaran peran).

@@ -8,7 +8,7 @@ SSO hanya jalan pintas di halaman `/login`.
 - **GezyLogin (IdP):** `https://sso.pakgun.web.id` (live 1.22.0)
 - **Klien di GezyLogin:** `client_id=gezyteach`, tipe **public**
   (tanpa `client_secret`), PKCE S256 wajib
-- **redirect_uri terdaftar:** `https://teach.gezytech.web.id/auth/callback`
+- **redirect_uri terdaftar:** `https://teach.pakgun.web.id/auth/callback`
   (harus sama persis — beda satu huruf pun ditolak 400)
 - **Peran yang diizinkan GezyLogin:** `guru`, `admin`, `superadmin`.
   Murid **tidak** boleh masuk Teach dan akan ditolak 403 di GezyLogin.
@@ -34,7 +34,7 @@ Di file env Teach (pola CBT: `/etc/gezycbt/gezycbt.env`), isi:
 ```env
 GEZYLOGIN_BASE_URL=https://sso.pakgun.web.id
 GEZYLOGIN_CLIENT_ID=gezyteach
-GEZYTEACH_PUBLIC_URL=https://teach.gezytech.web.id
+GEZYTEACH_PUBLIC_URL=https://teach.pakgun.web.id
 ```
 
 `GEZYLOGIN_BASE_URL` **jangan** diisi `https://login.pakgun.web.id` —
@@ -42,6 +42,17 @@ host itu sudah tidak ada DNS-nya dan tidak dipakai lagi; browser akan
 menjawab "Server Not Found" seperti yang terjadi pada GezyCBT
 11 Des 2026 sebelum diperbaiki. Tidak ada secret yang perlu diisi:
 klien public tidak memakai `client_secret`.
+
+**Pengecualian — klien confidential (pilot sync Directory, 12 Des
+2026):** bila Teach dijadikan klien `confidential` di Panel Admin
+GezyLogin agar bisa memakai Directory API, isi juga
+`GEZYLOGIN_CLIENT_SECRET` di env Teach (secret dibuat di Panel Admin
+→ Klien Aplikasi → GezyTeach → rotasi client_secret; lihat
+`docs/sinkronisasi-directory.md`). Secret itu dipakai di dua tempat:
+token `client_credentials` untuk sync, dan penukaran authorization
+code SSO — klien confidential wajib mengirim secret di grant itu.
+Bila jenis klien diubah tanpa mengisi secret ini, login SSO gagal
+`invalid_client`.
 
 Lalu restart service Teach supaya env baru terbaca.
 
@@ -51,9 +62,19 @@ Lalu restart service Teach supaya env baru terbaca.
   GezyLogin untuk guru adalah NIP, sama dengan kolom `users.nip` di
   Teach. Bila tidak ketemu lewat NIP, dicoba lewat email bila userinfo
   menyediakannya (userinfo GezyLogin 1.22.0 tidak menyertakan email,
-  jadi NIP adalah kunci utamanya). **Tidak ketemu = login ditolak**
-  dengan pesan "Akun GezyLogin Anda belum terdaftar di GezyTeach —
-  hubungi admin." — **tidak ada** pembuatan akun otomatis.
+  jadi NIP adalah kunci utamanya).
+- **Pembuatan akun otomatis (JIT provisioning, 12 Des 2026):** bila
+  NIP belum ada di Teach, akun Teach **dibuat otomatis** dari data
+  GezyLogin saat login SSO pertama — nama dari GezyLogin, peran dari
+  pemetaan peran GezyLogin. Guru tidak harus didaftarkan dulu di
+  Teach. Akun yang dibuat otomatis **tidak bisa masuk lewat form
+  email + kata sandi** (kata sandinya hash acak yang tidak bisa
+  ditebak) sampai admin menetapkan kata sandi untuknya. Emailnya
+  memakai penanda `<nip>@sso.gezyteach.invalid` bila userinfo tidak
+  menyertakan email — admin wajib menggantinya dengan email asli
+  bila Teach perlu mengirim email ke guru itu. Data khas Teach
+  (mata pelajaran, kelas yang diajar) tetap harus diisi admin
+  sesudahnya; SSO tidak bisa mengarang data itu.
 - **Peran:** `superadmin`/`admin` GezyLogin → `admin` Teach;
   `guru` → `guru`; peran lain → ditolak. Peran Teach mengikuti
   GezyLogin saat login SSO (diperbarui bila berubah).
@@ -82,14 +103,16 @@ Uji live (setelah deploy):
 2. Harus muncul halaman "Masuk ke GezyTeach?", klik "Izinkan & Masuk".
 3. Masuk ke dashboard Teach tanpa login lagi.
 4. Uji dengan akun guru dan akun admin/superadmin; uji juga akun yang
-   NIP-nya belum terdaftar di Teach (harus ditolak dengan pesan jelas).
+   NIP-nya belum ada di Teach (akun Teach harus dibuat otomatis dan
+   langsung masuk; periksa di daftar pengguna Teach: nama dan peran
+   sesuai GezyLogin, emailnya penanda `@sso.gezyteach.invalid`).
 
 ## Mengaktifkan di Panel Admin GezyLogin
 
 Hanya **setelah** uji live lolos, superadmin mengisi di Panel Admin →
 Klien Aplikasi → GezyTeach:
 
-- `sso_start_url`: `https://teach.gezytech.web.id/api/v1/auth/sso/start`
+- `sso_start_url`: `https://teach.pakgun.web.id/api/v1/auth/sso/start`
 - `sso_ready`: `1`
 
 Kartu GezyTeach di Portal berubah dari "Login lama" menjadi "SSO".

@@ -9,7 +9,9 @@ export const Sidebar: FC<{ active?: string; user: SessionUser }> = ({
   user,
 }) => {
   const items = NAV_ITEMS.filter(
-    (item) => item.key !== "students" || user.role === "admin",
+    (item) =>
+      (item.key !== "students" && item.key !== "sync") ||
+      user.role === "admin",
   );
   return (
     <aside class="gt-sidebar fixed inset-y-0 left-0 z-20 hidden w-64 flex-col lg:flex">

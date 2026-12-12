@@ -8,7 +8,9 @@ export const Navbar: FC<{ active?: string; user: SessionUser }> = ({
   user,
 }) => {
   const items = NAV_ITEMS.filter(
-    (item) => item.key !== "students" || user.role === "admin",
+    (item) =>
+      (item.key !== "students" && item.key !== "sync") ||
+      user.role === "admin",
   );
   return (
     <nav class="gt-bottomnav fixed bottom-0 inset-x-0 z-20 lg:hidden" hx-boost="true">

@@ -17,6 +17,7 @@ export const NAV_ITEMS = [
   { key: "students", label: "Siswa", href: "/app/students", icon: "students" },
   { key: "scores", label: "Nilai", href: "/app/scores", icon: "chart" },
   { key: "resources", label: "Perangkat", href: "/app/resources", icon: "folder" },
+  { key: "sync", label: "Sinkronisasi", href: "/app/admin/sync", icon: "refresh" },
 ] as const;
 
 export type IconName =
@@ -30,7 +31,8 @@ export type IconName =
   | "user"
   | "clock"
   | "book"
-  | "arrow";
+  | "arrow"
+  | "refresh";
 
 const PATHS: Record<IconName, string> = {
   home: "M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9.5 20v-5.5h5V20",
@@ -49,6 +51,7 @@ const PATHS: Record<IconName, string> = {
   book:
     "M12 6.5C10 5 7 4.5 4 4.5v15c3 0 6 .5 8 2 2-1.5 5-2 8-2v-15c-3 0-6 .5-8 2zM12 6.5v15",
   arrow: "M4.5 12h15M13.5 6l6 6-6 6",
+  refresh: "M20 12a8 8 0 1 1-2.3-5.6M20 3.5V8h-4.5",
 };
 
 export const Icon: FC<{ name: IconName; class?: string }> = ({

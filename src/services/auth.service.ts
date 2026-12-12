@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { sessions, users } from "../db/schema";
 
@@ -19,11 +19,25 @@ function generateSessionId(): string {
 }
 
 export async function verifyCredentials(email: string, password: string) {
-  const user = await db.query.users.findFirst({
-    where: (u, { eq }) => eq(u.email, email),
-  });
+  // Normalisasi email saat login (audit sinkronisasi §5): pencocokan
+  // sync memakai email huruf kecil + trim, jadi login harus memakai
+  // aturan yang sama — kalau tidak, "Guru@Sekolah.id" tidak akan cocok
+  // dengan "guru@sekolah.id" yang ditulis sync. Perbandingan memakai
+  // lower() di SQL supaya email lama yang tersimpan dengan huruf besar
+  // tetap bisa login.
+  const normalized = email.trim().toLowerCase();
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(sql`lower(${users.email}) = ${normalized}`)
+    .limit(1);
 
   if (!user) return null;
+
+  // Akun yang dinonaktifkan di pusat (ditandai sync Directory) tidak
+  // boleh masuk lewat login lokal. Pesan sengaja sama dengan akun
+  // nonaktif lainnya supaya tidak membocorkan asal penandanya.
+  if (user.directoryStatus === "nonaktif") return null;
 
   const valid = await Bun.password.verify(password, user.passwordHash);
   if (!valid) return null;
