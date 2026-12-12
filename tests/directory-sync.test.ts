@@ -462,6 +462,45 @@ describe("keamanan + otorisasi endpoint", () => {
     expect(html).toContain("Riwayat sinkronisasi");
   });
 
+  test("laporan hasil sync tampil sebagai tabel, bukan satu baris panjang", async () => {
+    const cookie = await loginAs("admin.uji@gezyteach.local");
+    const res = await appFetch(
+      new Request("http://localhost/app/admin/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie },
+        body: new URLSearchParams({ dry_run: "1" }).toString(),
+        redirect: "manual",
+      }),
+    );
+    expect(res.status).toBe(302);
+    const location = res.headers.get("Location") ?? "";
+    expect(location).toContain("success=");
+    expect(location).toContain("report=");
+    const reportJson = new URL(location, "http://localhost").searchParams.get("report") ?? "";
+    const counts = JSON.parse(reportJson);
+    for (const k of ["periode", "mapel", "kelas", "pengguna", "siswa", "penugasan"]) {
+      expect(counts[k]).toBeDefined();
+      expect(typeof counts[k].dibuat).toBe("number");
+    }
+    // Halaman hasil: tabel dengan kolom + label, bukan baris "a | b | c".
+    const page = await appFetch(
+      new Request(new URL(location, "http://localhost").toString(), {
+        headers: { Cookie: cookie },
+      }),
+    );
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("Sinkronisasi simulasi selesai.");
+    expect(html).toContain("Dibuat");
+    expect(html).toContain("Diperbarui");
+    expect(html).toContain("Dilewati");
+    expect(html).toContain("Gagal");
+    expect(html).toContain("Mapel");
+    expect(html).toContain("Penugasan guru");
+    expect(html).toContain("Total");
+    expect(html).not.toContain(" | mapel:");
+  });
+
   test("akun nonaktif hasil sync ditolak login email + kata sandi", async () => {
     const { users } = await import("../src/db/schema");
     // Tandai Guru Baru nonaktif seperti hasil sync, lalu coba login.

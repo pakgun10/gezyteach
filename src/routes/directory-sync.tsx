@@ -7,6 +7,7 @@ import {
   directoryConfig,
   listSyncRuns,
   runDirectorySync,
+  type EntityCounts,
   type SyncCounts,
 } from "../services/directory-sync.service";
 
@@ -23,6 +24,82 @@ function formatCounts(counts: SyncCounts): string {
         `${entitas}: +${c.dibuat} dibuat, ~${c.diperbarui} diperbarui, ${c.dilewati} dilewati, ${c.gagal} gagal`,
     )
     .join(" | ");
+}
+
+/** Label ramah + urutan tetap untuk baris laporan (bukan urutan acak objek). */
+const ENTITY_LABELS: Record<string, string> = {
+  periode: "Periode",
+  mapel: "Mapel",
+  kelas: "Kelas",
+  pengguna: "Pengguna (guru)",
+  siswa: "Siswa",
+  penugasan: "Penugasan guru",
+};
+const ENTITY_ORDER = ["periode", "mapel", "kelas", "pengguna", "siswa", "penugasan"];
+
+/**
+ * Laporan hitungan sebagai tabel — jauh lebih mudah dibaca daripada
+ * satu baris panjang "periode: +0 dibuat, ~1 diperbarui, ... | mapel: ...".
+ * Dipakai untuk banner hasil sync (laporan terbaru) dan kolom Hasil di
+ * riwayat. Baris "Total" menjumlahkan tiap kolom; sel Gagal berwarna
+ * merah bila ada yang gagal.
+ */
+function CountsTable({ counts, compact = false }: { counts: SyncCounts; compact?: boolean }) {
+  type CountRow = { label: string; dibuat: number; diperbarui: number; dilewati: number; gagal: number };
+  const rows: CountRow[] = [
+    ...ENTITY_ORDER.filter((k) => counts[k]).map((k) => ({
+      label: ENTITY_LABELS[k] ?? k,
+      ...(counts[k] as EntityCounts),
+    })),
+    ...Object.entries(counts)
+      .filter(([k]) => !ENTITY_ORDER.includes(k))
+      .map(([k, c]) => ({ label: k, ...c })),
+  ];
+  const total = rows.reduce(
+    (t, r) => ({
+      dibuat: t.dibuat + r.dibuat,
+      diperbarui: t.diperbarui + r.diperbarui,
+      dilewati: t.dilewati + r.dilewati,
+      gagal: t.gagal + r.gagal,
+    }),
+    { dibuat: 0, diperbarui: 0, dilewati: 0, gagal: 0 },
+  );
+  const cell = compact ? "py-1 pr-2" : "py-2 pr-3";
+  return (
+    <table class={`w-full ${compact ? "text-xs" : "text-sm"}`}>
+      <thead>
+        <tr class="text-left text-slate-500">
+          <th class={cell}>Data</th>
+          <th class={cell}>Dibuat</th>
+          <th class={cell}>Diperbarui</th>
+          <th class={cell}>Dilewati</th>
+          <th class={cell}>Gagal</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr class="border-t border-slate-200 dark:border-white/10 align-top">
+            <td class={cell}>{r.label}</td>
+            <td class={cell}>{r.dibuat}</td>
+            <td class={cell}>{r.diperbarui}</td>
+            <td class={cell}>{r.dilewati}</td>
+            <td class={`${cell} ${r.gagal > 0 ? "text-red-600 dark:text-red-400 font-semibold" : ""}`}>
+              {r.gagal}
+            </td>
+          </tr>
+        ))}
+        <tr class="border-t border-slate-200 dark:border-white/10 font-semibold">
+          <td class={cell}>Total</td>
+          <td class={cell}>{total.dibuat}</td>
+          <td class={cell}>{total.diperbarui}</td>
+          <td class={cell}>{total.dilewati}</td>
+          <td class={`${cell} ${total.gagal > 0 ? "text-red-600 dark:text-red-400" : ""}`}>
+            {total.gagal}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
 }
 
 function formatTime(ms: number | null | undefined): string {
@@ -42,12 +119,14 @@ function SyncPage({
   secretConfigured,
   error,
   success,
+  report,
 }: {
   currentUser: SessionUser;
   runs: Awaited<ReturnType<typeof listSyncRuns>>;
   secretConfigured: boolean;
   error?: string;
   success?: string;
+  report?: SyncCounts | null;
 }) {
   const last = runs[0];
   return (
@@ -59,7 +138,16 @@ function SyncPage({
         <h1 class="text-xl font-semibold">Sinkronisasi Data</h1>
       </div>
 
-      {success && <Alert variant="success">{success}</Alert>}
+      {success && report ? (
+        <div class="gt-card p-4 mb-4">
+          <h2 class="font-medium mb-3">{success}</h2>
+          <div class="overflow-x-auto">
+            <CountsTable counts={report} />
+          </div>
+        </div>
+      ) : (
+        success && <Alert variant="success">{success}</Alert>
+      )}
       {error && <Alert variant="error">{error}</Alert>}
 
       <div class="gt-card p-4 mb-4">
@@ -134,7 +222,9 @@ function SyncPage({
                     </td>
                     <td class="py-2 pr-3">{r.status}</td>
                     <td class="py-2 pr-3">
-                      <div>{formatCounts(r.counts)}</div>
+                      <div class="overflow-x-auto">
+                        <CountsTable counts={r.counts} compact />
+                      </div>
                       {r.errors.length > 0 && (
                         <ul class="mt-1 list-disc pl-4 text-red-600 dark:text-red-400">
                           {r.errors.slice(0, 5).map((e) => (
@@ -163,6 +253,17 @@ directorySyncRoutes.get("/app/admin/sync", async (c) => {
   const user = c.get("user");
   const runs = await listSyncRuns(20);
   const secretConfigured = Boolean(directoryConfig().clientSecret);
+  // Laporan hitungan dibawa lewat param `report` (JSON) supaya halaman
+  // bisa menampilkannya sebagai tabel, bukan satu baris panjang.
+  let report: SyncCounts | null = null;
+  const rawReport = c.req.query("report");
+  if (rawReport) {
+    try {
+      report = JSON.parse(rawReport) as SyncCounts;
+    } catch {
+      report = null;
+    }
+  }
   return c.html(
     <SyncPage
       currentUser={user}
@@ -170,6 +271,7 @@ directorySyncRoutes.get("/app/admin/sync", async (c) => {
       secretConfigured={secretConfigured}
       error={c.req.query("error") ?? undefined}
       success={c.req.query("success") ?? undefined}
+      report={report}
     />,
   );
 });
@@ -199,8 +301,8 @@ directorySyncRoutes.post("/app/admin/sync", async (c) => {
   }
   return c.redirect(
     `/app/admin/sync?success=${encodeURIComponent(
-      `Sinkronisasi ${dryRun ? "simulasi " : ""}selesai. ${formatCounts(report.counts)}`,
-    )}`,
+      `Sinkronisasi ${dryRun ? "simulasi " : ""}selesai.`,
+    )}&report=${encodeURIComponent(JSON.stringify(report.counts))}`,
   );
 });
 
