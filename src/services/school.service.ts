@@ -17,6 +17,9 @@ function emptySchoolProfile(): typeof schoolProfiles.$inferSelect {
   return {
     id: SCHOOL_PROFILE_ID,
     schoolName: null,
+    centralSchoolName: null,
+    centralFooterText: null,
+    centralSchoolNameFetchedAt: null,
     address: null,
     city: null,
     principalName: null,

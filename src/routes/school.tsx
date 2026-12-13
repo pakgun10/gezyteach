@@ -8,6 +8,7 @@ import {
   updateSchoolProfile,
 } from "../services/school.service";
 import { logForUser } from "../services/activity-log.service";
+import { DEFAULT_FOOTER_TEXT } from "../services/school-name.service";
 
 type AppContext = {
   Variables: { user: SessionUser };
@@ -38,6 +39,16 @@ function SchoolPage({ user, profile, error, success }: SchoolPageProps) {
       <form method="post" action="/app/admin/school" class="gt-card p-5 space-y-5">
         <div>
           <h2 class="text-lg font-semibold mb-3">Identitas Sekolah</h2>
+          <p class="gt-muted text-sm mb-3">
+            Nama sekolah di header, sidebar, dan footer serta teks baris
+            pertama footer mengikuti pusat GezyLogin
+            {profile.centralSchoolName
+              ? ` (terakhir diambil: ${profile.centralSchoolName}; footer: ${profile.centralFooterText ?? DEFAULT_FOOTER_TEXT})`
+              : " (belum pernah diambil; tampilan memakai nama dan teks footer bawaan)"}
+            , disegarkan saat Sinkronisasi dan login. Nama pada formulir
+            ini tetap menjadi kop dokumen cetak resmi (laporan jurnal
+            dan absensi).
+          </p>
           <label class="block mb-3">
             <span class="gt-label">Nama sekolah</span>
             <input

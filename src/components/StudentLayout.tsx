@@ -1,8 +1,10 @@
 import type { FC } from "hono/jsx";
 import type { SessionStudent } from "../services/student-auth.service";
-import { APP_VERSION, STATIC_ASSET_VERSION } from "../version";
+import { getDisplaySchoolName } from "../services/school-name.service";
+import { STATIC_ASSET_VERSION } from "../version";
 import { AppSwitcher } from "./AppSwitcher";
 import { Brand, Icon } from "./Brand";
+import { SiteFooter } from "./SiteFooter";
 import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
 
 const NAV_ITEMS = [
@@ -25,6 +27,7 @@ export const StudentLayout: FC<StudentLayoutProps> = ({
   activeNav,
   children,
 }) => {
+  const schoolName = getDisplaySchoolName();
   return (
     <html lang="id">
       <head>
@@ -43,7 +46,7 @@ export const StudentLayout: FC<StudentLayoutProps> = ({
       </head>
       <body class="gt-transition min-h-screen flex flex-col">
         <header class="gt-topbar sticky top-0 z-10 flex items-center justify-between px-4 py-3">
-          <Brand subtitle="Portal siswa" />
+          <Brand subtitle={schoolName} />
           <div class="flex items-center gap-1.5">
             <AppSwitcher />
             <ThemeToggle />
@@ -55,10 +58,7 @@ export const StudentLayout: FC<StudentLayoutProps> = ({
         <main class="mx-auto w-full max-w-3xl flex-1 px-4 py-4 pb-24">
           {children}
         </main>
-        <footer class="gt-site-footer gt-site-footer-auth">
-          © 2026 GezyTeach Platform by Pak Gun. All rights reserved. · Versi{" "}
-          {APP_VERSION}
-        </footer>
+        <SiteFooter class="gt-site-footer gt-site-footer-auth" />
         <nav class="gt-bottomnav fixed bottom-0 inset-x-0 z-20">
           <ul class="flex overflow-x-auto no-scrollbar">
             {NAV_ITEMS.map((item) => {

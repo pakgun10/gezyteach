@@ -1107,6 +1107,30 @@ async function executeDirectorySync(args: {
 
   const write = mode === "full";
   try {
+    // 0) Identitas sekolah pusat (nama + teks footer) untuk tampilan
+    // (GET /api/directory/school, GezyLogin 1.35.0). Best-effort:
+    // pusat lama yang belum punya endpoint ini (404) tidak boleh
+    // menggagalkan sync data master — tampilan tetap memakai cache
+    // terakhir/bawaan. Dry-run tidak menulis cache.
+    if (write) {
+      try {
+        const schoolBody = await directoryGet(
+          cfg,
+          token,
+          "/api/directory/school",
+          fetchFn,
+        );
+        const { noteCentralSchoolIdentity, parseSchoolIdentityResponse } =
+          await import("./school-name.service");
+        await noteCentralSchoolIdentity(
+          parseSchoolIdentityResponse(schoolBody),
+          { dbx },
+        );
+      } catch {
+        // Sengaja ditelan — lihat komentar di atas.
+      }
+    }
+
     // 1) Periode aktif -> default tahun ajaran + semester Teach.
     const { period } = await directoryGet(
       cfg,

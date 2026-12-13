@@ -18,6 +18,7 @@ import {
   saveSsoState,
   ssoConfig,
 } from "../services/sso.service";
+import { refreshSchoolNameInBackground } from "../services/school-name.service";
 import { loginPage } from "./auth";
 
 export const ssoRoutes = new Hono();
@@ -171,6 +172,7 @@ ssoRoutes.get("/auth/callback", async (c) => {
   }
 
   const session = await createSession(localUser.id);
+  refreshSchoolNameInBackground({ force: true });
 
   await logActivity({
     userId: localUser.id,

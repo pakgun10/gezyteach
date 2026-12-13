@@ -11,6 +11,10 @@ import {
   verifyCredentials,
 } from "../services/auth.service";
 import { logActivity, logForUser } from "../services/activity-log.service";
+import {
+  getDisplaySchoolName,
+  refreshSchoolNameInBackground,
+} from "../services/school-name.service";
 
 export const authRoutes = new Hono();
 
@@ -29,6 +33,7 @@ export function loginPage(opts: {
     <Layout title="Masuk">
       <div class="gt-card w-full max-w-sm shadow-sm p-6">
         <h1 class="gt-accent-text text-xl font-semibold mb-1">GezyTeach</h1>
+        <p class="gt-muted text-sm mb-1">{getDisplaySchoolName()}</p>
         {opts.restored && (
           <Alert variant="success">
             Data berhasil dipulihkan. Silakan masuk dengan akun dari berkas
@@ -107,6 +112,8 @@ authRoutes.post("/login", async (c) => {
   }
 
   const session = await createSession(user.id);
+  // Login berhasil: segarkan nama sekolah pusat di latar belakang.
+  refreshSchoolNameInBackground({ force: true });
 
   await logActivity({
     userId: user.id,

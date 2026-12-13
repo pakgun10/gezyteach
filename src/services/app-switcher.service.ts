@@ -3,6 +3,10 @@ import {
   directoryGet,
   requestDirectoryToken,
 } from "./directory-sync.service";
+import {
+  noteCentralSchoolIdentity,
+  parseSchoolIdentityResponse,
+} from "./school-name.service";
 
 /**
  * Pengalih aplikasi Gezy di header GezyTeach.
@@ -170,6 +174,9 @@ export async function getAppsForSub(
       `/api/directory/users/${encodeURIComponent(subText)}/apps`,
       fetchFn,
     );
+    // Respons apps juga memuat school:{name, footer_text}: catat
+    // sebagai cache identitas sekolah tampilan, anti-gagal.
+    await noteCentralSchoolIdentity(parseSchoolIdentityResponse(body));
     const apps = parseAppsResponse(body, cfg.clientId);
     if (apps.length === 0) return null;
     appsCache.set(subText, {

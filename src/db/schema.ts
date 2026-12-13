@@ -67,7 +67,25 @@ export const activityLogs = sqliteTable(
 /** Identitas sekolah dan default metadata laporan, satu profil per instalasi. */
 export const schoolProfiles = sqliteTable("school_profiles", {
   id: integer("id").primaryKey(),
+  /** Nama sekolah kop dokumen cetak resmi, diatur admin di Data Sekolah. */
   schoolName: text("school_name"),
+  /**
+   * Cache nama sekolah pusat GezyLogin (GET /api/directory/school)
+   * untuk tampilan layar header/sidebar/footer/login. Terpisah dari
+   * schoolName supaya kop cetak tidak berubah sumbernya — lihat
+   * services/school-name.service.ts.
+   */
+  centralSchoolName: text("central_school_name"),
+  /**
+   * Cache teks footer pusat GezyLogin (footer_text dari
+   * GET /api/directory/school, migrasi aditif 0013) untuk baris
+   * pertama footer layar. Bawaan bila belum pernah diambil:
+   * "© 2026 GezyTech App · Dikembangkan oleh PakGun" — lihat
+   * services/school-name.service.ts.
+   */
+  centralFooterText: text("central_footer_text"),
+  /** Waktu terakhir identitas pusat (nama/footer) diambil (epoch ms). */
+  centralSchoolNameFetchedAt: integer("central_school_name_fetched_at"),
   address: text("address"),
   city: text("city"),
   principalName: text("principal_name"),

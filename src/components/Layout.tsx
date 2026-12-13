@@ -1,9 +1,11 @@
 import type { FC } from "hono/jsx";
 import type { SessionUser } from "../services/auth.service";
-import { APP_VERSION, STATIC_ASSET_VERSION } from "../version";
+import { getDisplaySchoolName } from "../services/school-name.service";
+import { STATIC_ASSET_VERSION } from "../version";
 import { AppSwitcher } from "./AppSwitcher";
 import { Brand, Logo } from "./Brand";
 import { Navbar } from "./Navbar";
+import { SiteFooter } from "./SiteFooter";
 import { Sidebar } from "./Sidebar";
 import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
 
@@ -22,6 +24,11 @@ export const Layout: FC<LayoutProps> = ({
   printMode,
   children,
 }) => {
+  // Nama sekolah pusat GezyLogin (cache lokal; bawaan bila belum
+  // pernah diambil) — tampil di header HP; footer bersama SiteFooter
+  // (teks footer pusat baris pertama). Mode cetak tidak disentuh:
+  // kop laporan tetap dari Data Sekolah lokal.
+  const schoolName = getDisplaySchoolName();
   return (
     <html lang="id">
       <head>
@@ -47,7 +54,7 @@ export const Layout: FC<LayoutProps> = ({
             <div class="flex min-h-screen flex-col">
               <header class="gt-topbar sticky top-0 z-10 flex items-center justify-between px-4 py-3 lg:hidden">
                 <a href="/app">
-                  <Brand subtitle="Ruang kerja guru" />
+                  <Brand subtitle={schoolName} />
                 </a>
                 <div class="flex items-center gap-1.5">
                   <AppSwitcher />
@@ -63,9 +70,7 @@ export const Layout: FC<LayoutProps> = ({
               <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 sm:px-6 lg:px-8 lg:py-8 lg:pb-10">
                 {children}
               </main>
-              <footer class="gt-site-footer">
-                © 2026 GezyTeach Platform by Pak Gun. All rights reserved. · Versi {APP_VERSION}
-              </footer>
+              <SiteFooter />
             </div>
             <Navbar active={activeNav} user={user} />
           </div>
@@ -80,9 +85,7 @@ export const Layout: FC<LayoutProps> = ({
                 <div class="flex w-full justify-center">{children}</div>
               </div>
             </main>
-            <footer class="gt-site-footer">
-              © 2026 GezyTeach Platform by Pak Gun. All rights reserved. · Versi {APP_VERSION}
-            </footer>
+            <SiteFooter />
           </>
         )}
       </body>

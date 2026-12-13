@@ -24,8 +24,25 @@ import { studentAuthRoutes } from "./routes/student-auth.tsx";
 import { studentPortalRoutes } from "./routes/student-portal.tsx";
 import { studentsRoutes } from "./routes/students.tsx";
 import { ssoRoutes } from "./routes/sso.tsx";
+import {
+  ensureSchoolNameLoaded,
+  refreshSchoolNameInBackground,
+} from "./services/school-name.service";
 
 const app = new Hono();
+
+// Identitas sekolah pusat GezyLogin (nama + teks footer): muat cache
+// persisten sebelum render pertama (supaya header/sidebar/footer
+// langsung benar sesudah restart), lalu segarkan berkala di latar
+// belakang bila cache basi.
+// Anti-gagal di service-nya: pusat/DB bermasalah tidak menahan halaman.
+app.use("*", async (c, next) => {
+  if (!c.req.path.startsWith("/static/") && !c.req.path.startsWith("/vendor/")) {
+    await ensureSchoolNameLoaded();
+    refreshSchoolNameInBackground();
+  }
+  await next();
+});
 
 app.use("/static/*", serveStatic({ root: "./src" }));
 app.use("/vendor/*", serveStatic({ root: "./public" }));

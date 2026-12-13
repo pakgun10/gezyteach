@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Alert } from "../components/Alert";
+import { SiteFooter } from "../components/SiteFooter";
 import { ThemeInitScript, ThemeToggle } from "../components/ThemeToggle";
 import { STUDENT_SESSION_COOKIE } from "../middleware/student-auth";
 import {
@@ -8,6 +9,11 @@ import {
   destroyStudentSession,
   verifyStudentCredentials,
 } from "../services/student-auth.service";
+import {
+  getDisplaySchoolName,
+  refreshSchoolNameInBackground,
+} from "../services/school-name.service";
+import { STATIC_ASSET_VERSION } from "../version";
 
 export const studentAuthRoutes = new Hono();
 
@@ -25,16 +31,18 @@ function StudentLoginPage({
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>Masuk Siswa · GezyTeach</title>
         <ThemeInitScript />
-        <link rel="stylesheet" href="/static/style.css" />
+        <link rel="stylesheet" href={`/static/style.css?v=${STATIC_ASSET_VERSION}`} />
       </head>
-      <body class="gt-transition min-h-screen flex items-center justify-center px-4 relative">
+      <body class="gt-transition min-h-screen flex flex-col relative">
         <div class="absolute top-4 right-4">
           <ThemeToggle />
         </div>
+        <main class="flex flex-1 items-center justify-center px-4 py-10">
         <div class="gt-card w-full max-w-sm shadow-sm p-6">
           <h1 class="gt-accent-text text-xl font-semibold mb-1">
             GezyTeach Siswa
           </h1>
+          <p class="gt-muted text-sm mb-1">{getDisplaySchoolName()}</p>
           <p class="gt-muted text-sm mb-6">
             Masuk dengan NIS dan PIN yang diberikan guru
           </p>
@@ -76,6 +84,8 @@ function StudentLoginPage({
             </button>
           </form>
         </div>
+        </main>
+        <SiteFooter />
       </body>
     </html>
   );
@@ -97,6 +107,7 @@ studentAuthRoutes.post("/siswa/login", async (c) => {
   }
 
   const session = await createStudentSession(student.id);
+  refreshSchoolNameInBackground({ force: true });
 
   setCookie(c, STUDENT_SESSION_COOKIE, session.id, {
     httpOnly: true,
