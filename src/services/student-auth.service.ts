@@ -9,6 +9,8 @@ export type SessionStudent = {
   classId: number;
   name: string;
   loginId: string;
+  /** Id siswa di GezyLogin (sub). Null = belum terpetakan sync. */
+  directoryStudentId: number | null;
 };
 
 function generateSessionId(): string {
@@ -198,6 +200,7 @@ export async function getSessionStudent(
     classId: student.classId,
     name: student.name,
     loginId: student.loginId,
+    directoryStudentId: student.directoryStudentId ?? null,
   };
 }
 

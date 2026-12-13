@@ -1,5 +1,7 @@
 import type { FC } from "hono/jsx";
 import type { SessionStudent } from "../services/student-auth.service";
+import { APP_VERSION, STATIC_ASSET_VERSION } from "../version";
+import { AppSwitcher } from "./AppSwitcher";
 import { Brand, Icon } from "./Brand";
 import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
 
@@ -36,13 +38,14 @@ export const StudentLayout: FC<StudentLayoutProps> = ({
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
         />
-        <link rel="stylesheet" href="/static/style.css?v=20261026-1" />
+        <link rel="stylesheet" href={`/static/style.css?v=${STATIC_ASSET_VERSION}`} />
         <script src="/vendor/htmx.min.js" defer />
       </head>
       <body class="gt-transition min-h-screen flex flex-col">
         <header class="gt-topbar sticky top-0 z-10 flex items-center justify-between px-4 py-3">
           <Brand subtitle="Portal siswa" />
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-1.5">
+            <AppSwitcher />
             <ThemeToggle />
             <span class="gt-muted max-w-[35%] truncate text-sm">
               {student.name}
@@ -52,6 +55,10 @@ export const StudentLayout: FC<StudentLayoutProps> = ({
         <main class="mx-auto w-full max-w-3xl flex-1 px-4 py-4 pb-24">
           {children}
         </main>
+        <footer class="gt-site-footer gt-site-footer-auth">
+          © 2026 GezyTeach Platform by Pak Gun. All rights reserved. · Versi{" "}
+          {APP_VERSION}
+        </footer>
         <nav class="gt-bottomnav fixed bottom-0 inset-x-0 z-20">
           <ul class="flex overflow-x-auto no-scrollbar">
             {NAV_ITEMS.map((item) => {

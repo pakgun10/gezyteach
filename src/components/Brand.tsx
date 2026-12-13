@@ -83,7 +83,8 @@ export type IconName =
   | "login"
   | "logout"
   | "key"
-  | "chevron-down";
+  | "chevron-down"
+  | "grid";
 
 const PATHS: Record<IconName, string> = {
   home: "M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9.5 20v-5.5h5V20",
@@ -112,6 +113,7 @@ const PATHS: Record<IconName, string> = {
   logout: "M14 17l-5-5 5-5M9 12h11.5M11 4.5H5.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H11",
   key: "M12.5 16a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM11.2 12.8 20 4M16.8 7.2l2.7 2.7M14.2 9.8l2.2 2.2",
   "chevron-down": "M6 9.5l6 6 6-6",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 };
 
 export const Icon: FC<{ name: IconName; class?: string }> = ({

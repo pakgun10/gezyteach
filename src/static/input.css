@@ -156,6 +156,141 @@
     .dark .gt-sidebar {
         border-right-color: rgb(255 255 255 / 0.08);
     }
+    /* Pengalih aplikasi Gezy di header (tombol grid + panel dropdown). */
+    .gt-app-switcher {
+        position: relative;
+        flex-shrink: 0;
+    }
+    .gt-app-switcher-btn {
+        display: inline-flex;
+        width: 2.75rem; /* 44px: target sentuh minimum di HP */
+        height: 2.75rem;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.85rem;
+        color: rgb(var(--gt-text-muted));
+        transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .gt-app-switcher-btn:hover,
+    .gt-app-switcher-btn[aria-expanded="true"] {
+        background-color: rgb(var(--gt-accent-soft));
+        color: rgb(var(--gt-accent));
+    }
+    .gt-app-switcher-btn:focus-visible {
+        outline: 2px solid rgb(var(--gt-ring));
+        outline-offset: 2px;
+    }
+    .gt-app-switcher-panel {
+        position: absolute;
+        top: calc(100% + 0.5rem);
+        right: 0;
+        z-index: 40;
+        width: 18rem;
+        max-width: calc(100vw - 2rem);
+        max-height: 70vh;
+        overflow-y: auto;
+        padding: 0.5rem;
+        border-radius: 1rem;
+        background-color: rgb(var(--gt-surface));
+        color: rgb(var(--gt-text));
+        border: 1px solid rgb(var(--gt-border) / 0.7);
+        box-shadow:
+            0 4px 16px rgba(15, 23, 42, 0.10),
+            0 16px 40px rgba(15, 23, 42, 0.14);
+    }
+    /* Aturan display di atas mengalahkan [hidden] bawaan browser —
+       panel harus benar-benar sembunyi saat hidden (pelajaran Siji). */
+    .gt-app-switcher-panel[hidden] {
+        display: none;
+    }
+    /* Varian sidebar desktop: panel dibuka ke kanan menimpa konten. */
+    .gt-app-switcher-panel-left {
+        left: 0;
+        right: auto;
+    }
+    .dark .gt-app-switcher-panel {
+        border-color: rgb(255 255 255 / 0.10);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    .gt-app-switcher-title {
+        padding: 0.5rem 0.75rem 0.25rem;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: rgb(var(--gt-text-muted));
+    }
+    .gt-app-switcher-status {
+        padding: 0.5rem 0.75rem;
+        font-size: 0.875rem;
+        color: rgb(var(--gt-text-muted));
+    }
+    .gt-app-switcher-item,
+    .gt-app-switcher-portal {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        min-height: 2.75rem; /* 44px: nyaman disentuh di HP */
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.75rem;
+        font-size: 0.9375rem;
+        font-weight: 600;
+        color: rgb(var(--gt-text));
+        text-decoration: none;
+    }
+    a.gt-app-switcher-item:hover,
+    .gt-app-switcher-portal:hover {
+        background-color: rgb(var(--gt-accent-soft));
+    }
+    .gt-app-switcher-item.is-current {
+        background-color: rgb(var(--gt-accent-soft));
+        color: rgb(var(--gt-accent));
+        cursor: default;
+    }
+    .gt-app-switcher-icon {
+        display: inline-flex;
+        width: 2.25rem;
+        height: 2.25rem;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.7rem;
+        background-color: rgb(var(--gt-accent-soft));
+        color: rgb(var(--gt-accent));
+        font-size: 1.05rem;
+        font-weight: 800;
+        overflow: hidden;
+    }
+    .gt-app-switcher-icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+    .gt-app-switcher-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .gt-app-switcher-badge {
+        flex-shrink: 0;
+        padding: 0.15rem 0.55rem;
+        border-radius: 999px;
+        background-color: rgb(var(--gt-accent));
+        color: #fff;
+        font-size: 0.6875rem;
+        font-weight: 700;
+    }
+    .gt-app-switcher-portal {
+        margin-top: 0.25rem;
+        border-top: 1px solid rgb(var(--gt-border) / 0.7);
+        border-radius: 0 0 0.75rem 0.75rem;
+        color: rgb(var(--gt-text-muted));
+    }
+    .dark .gt-app-switcher-portal {
+        border-top-color: rgb(255 255 255 / 0.10);
+    }
     .gt-icon-badge {
         display: inline-flex;
         width: 2.5rem;

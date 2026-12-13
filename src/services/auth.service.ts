@@ -12,6 +12,8 @@ export type SessionUser = {
   email: string;
   nip: string | null;
   role: UserRole;
+  /** Id pengguna di GezyLogin (sub). Null = akun lokal belum terpetakan. */
+  directoryUserId: number | null;
 };
 
 function generateSessionId(): string {
@@ -70,6 +72,7 @@ export async function getSessionUser(
       email: users.email,
       nip: users.nip,
       role: users.role,
+      directoryUserId: users.directoryUserId,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
@@ -89,6 +92,7 @@ export async function getSessionUser(
     email: sessionUser.email,
     nip: sessionUser.nip ?? null,
     role: sessionUser.role as UserRole,
+    directoryUserId: sessionUser.directoryUserId ?? null,
   };
 }
 

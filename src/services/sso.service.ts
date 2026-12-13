@@ -395,8 +395,27 @@ export async function findOrProvisionTeachUser(
   userinfo: GezyLoginUserinfo,
   role: UserRole,
 ): Promise<{ user: TeachUserRow; created: boolean }> {
+  // sub GezyLogin = id pengguna pusat, sama dengan directory_user_id
+  // yang diisi sync Directory. Disimpan supaya pengalih aplikasi di
+  // header bisa meminta daftar aplikasi pengguna ini ke pusat, juga
+  // untuk guru yang masuk SSO sebelum sync sempat memetakannya.
+  const subId = Number(userinfo.sub);
+  const directoryUserId =
+    Number.isInteger(subId) && subId > 0 ? subId : null;
+
   const existing = await findTeachUser(userinfo);
-  if (existing) return { user: existing, created: false };
+  if (existing) {
+    // Hanya isi bila masih kosong: pemetaan sync yang sudah ada tidak
+    // ditimpa dari jalur login.
+    if (existing.directoryUserId == null && directoryUserId != null) {
+      await db
+        .update(users)
+        .set({ directoryUserId, updatedAt: Date.now() })
+        .where(eq(users.id, existing.id));
+      return { user: { ...existing, directoryUserId }, created: false };
+    }
+    return { user: existing, created: false };
+  }
 
   const nip = userinfo.username.trim();
   const name = userinfo.name?.trim() || nip;
@@ -407,7 +426,7 @@ export async function findOrProvisionTeachUser(
   );
   const [created] = await db
     .insert(users)
-    .values({ name, email, nip, passwordHash, role })
+    .values({ name, email, nip, passwordHash, role, directoryUserId })
     .returning();
   if (!created) throw new Error("Gagal membuat akun Teach (JIT)");
   return { user: created, created: true };

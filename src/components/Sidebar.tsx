@@ -1,5 +1,7 @@
 import type { FC } from "hono/jsx";
 import type { SessionUser } from "../services/auth.service";
+import { APP_VERSION } from "../version";
+import { AppSwitcher } from "./AppSwitcher";
 import { ADMIN_ITEMS, Brand, Icon, NAV_ITEMS } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -23,10 +25,11 @@ export const Sidebar: FC<{ active?: string; user: SessionUser }> = ({
   const adminActive = active === "admin" || (active?.startsWith("admin-") ?? false);
   return (
     <aside class="gt-sidebar fixed inset-y-0 left-0 z-20 hidden w-64 flex-col lg:flex">
-      <div class="px-5 pb-5 pt-6">
+      <div class="flex items-start justify-between px-5 pb-5 pt-6">
         <a href="/app" class="inline-block">
           <Brand subtitle="Ruang kerja guru" />
         </a>
+        <AppSwitcher align="left" />
       </div>
       <nav class="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
         {items.map((item) => {
@@ -112,7 +115,7 @@ export const Sidebar: FC<{ active?: string; user: SessionUser }> = ({
           </span>
         </a>
         <p class="px-1 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-          © 2026 GezyTeach Platform by Pak Gun.
+          © 2026 GezyTeach Platform by Pak Gun. · Versi {APP_VERSION}
         </p>
       </div>
     </aside>

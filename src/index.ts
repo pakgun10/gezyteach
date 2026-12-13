@@ -3,6 +3,7 @@ import { serveStatic } from "hono/bun";
 import { requireAdmin, requireAuth } from "./middleware/auth";
 import { requireStudentAuth } from "./middleware/student-auth";
 import { activityLogRoutes } from "./routes/activity-log.tsx";
+import { appSwitcherRoutes } from "./routes/app-switcher";
 import { backupRoutes } from "./routes/backup.tsx";
 import { adminRoutes } from "./routes/admin.tsx";
 import { attendanceRoutes } from "./routes/attendance.tsx";
@@ -39,6 +40,11 @@ app.route("/", authRoutes);
 // justru sedang mau login). Kalau dipasang sesudahnya, middleware itu
 // akan mengalihkannya ke /login dan SSO tidak pernah jalan.
 app.route("/", ssoRoutes);
+
+// Pengalih aplikasi juga sebelum requireAuth /api/*: endpoint ini
+// melayani sesi guru DAN siswa, jadi pemeriksaan sesinya sendiri
+// (tanpa sesi -> 401, bukan redirect login guru).
+app.route("/", appSwitcherRoutes);
 
 app.use("/app/*", requireAuth);
 app.use("/api/*", requireAuth);

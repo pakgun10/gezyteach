@@ -90,7 +90,13 @@ export class DirectorySyncError extends Error {
 
 type FetchFn = typeof fetch;
 
-async function requestDirectoryToken(
+/**
+ * Token client_credentials Directory (scope directory:read).
+ * Diekspor supaya pengalih aplikasi (app-switcher.service) memakai
+ * pola token yang sama persis dengan sync — satu cara meminta token,
+ * secret tetap hanya di server.
+ */
+export async function requestDirectoryToken(
   cfg: ReturnType<typeof directoryConfig>,
   fetchFn: FetchFn,
 ): Promise<string> {
@@ -138,7 +144,8 @@ function isTimeoutError(e: unknown): boolean {
   );
 }
 
-async function directoryGet(
+/** GET Directory API dengan token Directory. Diekspor untuk app-switcher. */
+export async function directoryGet(
   cfg: ReturnType<typeof directoryConfig>,
   token: string,
   path: string,

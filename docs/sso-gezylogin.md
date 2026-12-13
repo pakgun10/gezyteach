@@ -136,3 +136,19 @@ mentok di halaman error.
 
 Panduan integrasi lengkap dari sisi GezyLogin ada di repo gezysso:
 `docs/integrasi-klien.md`.
+
+## Pengalih aplikasi di header (1.1.0)
+
+Tombol grid **Aplikasi** di header (topbar HP, sidebar desktop, header
+portal siswa) membuka panel berisi aplikasi Gezy yang boleh dipakai
+pengguna ini. Daftar diambil server dari
+`GET /api/directory/users/:sub/apps` di GezyLogin dengan token
+`client_credentials` scope `directory:read` — pola yang sama dengan
+sinkronisasi Directory, secret dari env `GEZYLOGIN_CLIENT_SECRET`
+(klien harus confidential). `sub` guru dari `users.directory_user_id`
+(diisi sync, atau dari klaim `sub` saat login SSO), `sub` siswa dari
+`students.directory_student_id`. Browser hanya menerima daftar lewat
+`GET /api/app-switcher`; secret/token tidak pernah ke browser. Gagal
+atau pengguna lokal tanpa `sub` → panel hanya berisi tautan Portal
+`https://sso.pakgun.web.id/portal`. GezyTeach sendiri ditandai
+"Di sini" dan tidak bisa diklik.

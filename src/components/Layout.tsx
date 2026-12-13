@@ -1,13 +1,11 @@
 import type { FC } from "hono/jsx";
 import type { SessionUser } from "../services/auth.service";
+import { APP_VERSION, STATIC_ASSET_VERSION } from "../version";
+import { AppSwitcher } from "./AppSwitcher";
 import { Brand, Logo } from "./Brand";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
-
-// Naikkan versi ini setiap kali aset CSS berubah agar cache CDN/browser tidak
-// menampilkan stylesheet lama setelah deploy.
-const STATIC_ASSET_VERSION = "20261212-1";
 
 type LayoutProps = {
   title: string;
@@ -51,7 +49,8 @@ export const Layout: FC<LayoutProps> = ({
                 <a href="/app">
                   <Brand subtitle="Ruang kerja guru" />
                 </a>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-1.5">
+                  <AppSwitcher />
                   <ThemeToggle />
                   <a
                     href="/app/profile"
@@ -65,7 +64,7 @@ export const Layout: FC<LayoutProps> = ({
                 {children}
               </main>
               <footer class="gt-site-footer">
-                © 2026 GezyTeach Platform by Pak Gun. All rights reserved.
+                © 2026 GezyTeach Platform by Pak Gun. All rights reserved. · Versi {APP_VERSION}
               </footer>
             </div>
             <Navbar active={activeNav} user={user} />
@@ -82,7 +81,7 @@ export const Layout: FC<LayoutProps> = ({
               </div>
             </main>
             <footer class="gt-site-footer">
-              © 2026 GezyTeach Platform by Pak Gun. All rights reserved.
+              © 2026 GezyTeach Platform by Pak Gun. All rights reserved. · Versi {APP_VERSION}
             </footer>
           </>
         )}
