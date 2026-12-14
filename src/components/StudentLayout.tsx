@@ -4,6 +4,7 @@ import { getDisplaySchoolName } from "../services/school-name.service";
 import { STATIC_ASSET_VERSION } from "../version";
 import { AppSwitcher } from "./AppSwitcher";
 import { Brand, Icon } from "./Brand";
+import { PasswordToggleScript } from "./PasswordInput";
 import { SiteFooter } from "./SiteFooter";
 import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
 
@@ -90,6 +91,7 @@ export const StudentLayout: FC<StudentLayoutProps> = ({
             })}
           </ul>
         </nav>
+        <PasswordToggleScript />
       </body>
     </html>
   );

@@ -225,7 +225,7 @@ describe("render header + versi", () => {
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),
     );
     expect(pkg.version).toBe(APP_VERSION);
-    expect(APP_VERSION).toBe("1.3.0");
+    expect(APP_VERSION).toBe("1.3.1");
   });
 });
 
@@ -383,7 +383,7 @@ describe("GET /api/app-switcher", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('aria-label="Aplikasi"');
-    expect(html).toContain("Versi 1.3.0");
+    expect(html).toContain("Versi 1.3.1");
     expect(html).not.toContain("secret-uji");
   });
 });

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { Alert } from "../components/Alert";
 import { Layout } from "../components/Layout";
+import { PasswordField } from "../components/PasswordInput";
 import type { SessionUser } from "../services/auth.service";
 import { changePassword } from "../services/auth.service";
 import { logForUser } from "../services/activity-log.service";
@@ -79,30 +80,27 @@ function ProfilePage({
             )}
 
             <form method="post" action="/app/profile/password">
-              <label class="mb-3 block">
-                <span class="sr-only">Password saat ini</span>
-                <input
-                  type="password"
-                  name="currentPassword"
-                  placeholder="Password saat ini"
-                  autocomplete="current-password"
-                  required
-                  autofocus
-                  class="gt-input"
-                />
-              </label>
-              <label class="mb-2 block">
-                <span class="sr-only">Password baru (min. 8 karakter)</span>
-                <input
-                  type="password"
-                  name="newPassword"
-                  id="gt-new-password"
-                  placeholder="Password baru (min. 8 karakter)"
-                  autocomplete="new-password"
-                  required
-                  class="gt-input"
-                />
-              </label>
+              <PasswordField
+                id="gt-current-password"
+                label="Password saat ini"
+                labelClass="sr-only"
+                wrapperClass="mb-3 block"
+                name="currentPassword"
+                placeholder="Password saat ini"
+                autocomplete="current-password"
+                required
+                autofocus
+              />
+              <PasswordField
+                id="gt-new-password"
+                label="Password baru (min. 8 karakter)"
+                labelClass="sr-only"
+                wrapperClass="mb-2 block"
+                name="newPassword"
+                placeholder="Password baru (min. 8 karakter)"
+                autocomplete="new-password"
+                required
+              />
               <div
                 class="gt-strength-track mb-1.5"
                 role="meter"
@@ -117,17 +115,16 @@ function ProfilePage({
               <p class="gt-muted mb-3 text-sm" id="gt-strength-text">
                 Kekuatan: —. Minimal 8 karakter.
               </p>
-              <label class="mb-4 block">
-                <span class="sr-only">Konfirmasi password baru</span>
-                <input
-                  type="password"
-                  name="confirmPassword"
-                  placeholder="Konfirmasi password baru"
-                  autocomplete="new-password"
-                  required
-                  class="gt-input"
-                />
-              </label>
+              <PasswordField
+                id="gt-confirm-password"
+                label="Konfirmasi password baru"
+                labelClass="sr-only"
+                wrapperClass="mb-4 block"
+                name="confirmPassword"
+                placeholder="Konfirmasi password baru"
+                autocomplete="new-password"
+                required
+              />
               <button type="submit" class="gt-btn-primary w-full py-3 transition">
                 Simpan password
               </button>

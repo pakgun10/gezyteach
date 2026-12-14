@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { Alert } from "../components/Alert";
+import { PasswordField } from "../components/PasswordInput";
 import { StudentLayout } from "../components/StudentLayout";
 import type { SessionStudent } from "../services/student-auth.service";
 import { changeStudentPin } from "../services/student-auth.service";
@@ -200,37 +201,34 @@ function ProfilePage({
         )}
 
         <form method="post" action="/siswa/profil/pin">
-          <label class="block mb-4">
-            <span class="gt-label">PIN Saat Ini</span>
-            <input
-              type="password"
-              name="currentPin"
-              inputmode="numeric"
-              required
-              autofocus
-              class="gt-input"
-            />
-          </label>
-          <label class="block mb-4">
-            <span class="gt-label">PIN Baru (4-6 digit)</span>
-            <input
-              type="password"
-              name="newPin"
-              inputmode="numeric"
-              required
-              class="gt-input"
-            />
-          </label>
-          <label class="block mb-4">
-            <span class="gt-label">Konfirmasi PIN Baru</span>
-            <input
-              type="password"
-              name="confirmPin"
-              inputmode="numeric"
-              required
-              class="gt-input"
-            />
-          </label>
+          <PasswordField
+            id="gt-current-pin"
+            label="PIN Saat Ini"
+            wrapperClass="block mb-4"
+            name="currentPin"
+            inputMode="numeric"
+            autocomplete="current-password"
+            required
+            autofocus
+          />
+          <PasswordField
+            id="gt-new-pin"
+            label="PIN Baru (4-6 digit)"
+            wrapperClass="block mb-4"
+            name="newPin"
+            inputMode="numeric"
+            autocomplete="new-password"
+            required
+          />
+          <PasswordField
+            id="gt-confirm-pin"
+            label="Konfirmasi PIN Baru"
+            wrapperClass="block mb-4"
+            name="confirmPin"
+            inputMode="numeric"
+            autocomplete="new-password"
+            required
+          />
           <button type="submit" class="gt-btn-primary w-full py-2.5 transition">
             Simpan PIN Baru
           </button>

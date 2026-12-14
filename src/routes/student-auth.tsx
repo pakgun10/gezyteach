@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Alert } from "../components/Alert";
+import {
+  PasswordField,
+  PasswordToggleScript,
+} from "../components/PasswordInput";
 import { SiteFooter } from "../components/SiteFooter";
 import { ThemeInitScript, ThemeToggle } from "../components/ThemeToggle";
 import { STUDENT_SESSION_COOKIE } from "../middleware/student-auth";
@@ -66,16 +70,15 @@ function StudentLoginPage({
                 class="gt-input"
               />
             </label>
-            <label class="block mb-4">
-              <span class="gt-label">PIN</span>
-              <input
-                type="password"
-                name="pin"
-                inputmode="numeric"
-                required
-                class="gt-input"
-              />
-            </label>
+            <PasswordField
+              id="gt-student-pin"
+              label="PIN"
+              wrapperClass="block mb-4"
+              name="pin"
+              inputMode="numeric"
+              autocomplete="current-password"
+              required
+            />
             <button
               type="submit"
               class="gt-btn-primary w-full py-2.5 transition"
@@ -86,6 +89,7 @@ function StudentLoginPage({
         </div>
         </main>
         <SiteFooter />
+        <PasswordToggleScript />
       </body>
     </html>
   );

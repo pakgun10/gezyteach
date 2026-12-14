@@ -601,6 +601,51 @@
             0 0 20px rgb(var(--gt-glow) / 0.25);
     }
 
+    /* Field kata sandi/PIN + tombol mata lihat/sembunyikan (1.3.1).
+       Tombol target sentuh 44px di kanan dalam input; teks diberi
+       ruang kanan supaya tidak tertutup tombol. Warna dari variabel
+       tema, jadi gelap/terang sama-sama kontras. */
+    .gt-password-wrap {
+        position: relative;
+    }
+    .gt-password-input {
+        min-height: 2.875rem;
+        padding-right: 3.25rem;
+    }
+    .gt-password-toggle {
+        position: absolute;
+        top: 50%;
+        right: 0.25rem;
+        transform: translateY(-50%);
+        width: 2.75rem;
+        height: 2.75rem;
+        min-width: 44px;
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 0.625rem;
+        background: transparent;
+        color: rgb(var(--gt-text-muted));
+        cursor: pointer;
+        transition:
+            color 0.2s ease,
+            background-color 0.2s ease;
+    }
+    .gt-password-toggle:hover {
+        color: rgb(var(--gt-text));
+        background-color: rgb(var(--gt-accent-soft));
+    }
+    .gt-password-toggle:focus-visible {
+        outline: 2px solid rgb(var(--gt-ring));
+        outline-offset: -2px;
+        color: rgb(var(--gt-text));
+    }
+    .gt-password-toggle svg[hidden] {
+        display: none;
+    }
+
     /* Option pada dropdown select agar selalu kontras pada mode gelap */
     .dark select.gt-input option,
     .dark option {

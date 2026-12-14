@@ -5,6 +5,7 @@ import { STATIC_ASSET_VERSION } from "../version";
 import { AppSwitcher } from "./AppSwitcher";
 import { Brand, Logo } from "./Brand";
 import { Navbar } from "./Navbar";
+import { PasswordToggleScript } from "./PasswordInput";
 import { SiteFooter } from "./SiteFooter";
 import { Sidebar } from "./Sidebar";
 import { ThemeInitScript, ThemeToggle } from "./ThemeToggle";
@@ -88,6 +89,7 @@ export const Layout: FC<LayoutProps> = ({
             <SiteFooter />
           </>
         )}
+        <PasswordToggleScript />
       </body>
     </html>
   );

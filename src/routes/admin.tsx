@@ -3,6 +3,7 @@ import { AdminHeader } from "../components/AdminHeader";
 import { Alert } from "../components/Alert";
 import { ADMIN_ITEMS, Icon } from "../components/Brand";
 import { Layout } from "../components/Layout";
+import { PasswordField } from "../components/PasswordInput";
 import type { SessionUser, UserRole } from "../services/auth.service";
 import {
   createUser,
@@ -120,17 +121,15 @@ function UserFormFields({
         />
       </label>
       {withPassword && (
-        <label class="mb-3 block">
-          <span class="gt-label">Password</span>
-          <input
-            type="password"
-            name="password"
-            placeholder="Password (min. 8 karakter)"
-            autocomplete="new-password"
-            required
-            class="gt-input"
-          />
-        </label>
+        <PasswordField
+          id="gt-new-user-password"
+          label="Password"
+          wrapperClass="mb-3 block"
+          name="password"
+          placeholder="Password (min. 8 karakter)"
+          autocomplete="new-password"
+          required
+        />
       )}
     </>
   );
@@ -417,17 +416,15 @@ function AdminUsersPage({
               method="post"
               action={`/app/admin/users/${u.id}/reset-password`}
             >
-              <label class="mb-4 block">
-                <span class="gt-label">Password baru</span>
-                <input
-                  type="password"
-                  name="newPassword"
-                  placeholder="Password baru (min. 8 karakter)"
-                  autocomplete="new-password"
-                  required
-                  class="gt-input"
-                />
-              </label>
+              <PasswordField
+                id={`gt-reset-password-${u.id}`}
+                label="Password baru"
+                wrapperClass="mb-4 block"
+                name="newPassword"
+                placeholder="Password baru (min. 8 karakter)"
+                autocomplete="new-password"
+                required
+              />
               <button type="submit" class="gt-btn-primary w-full py-3">
                 Reset password
               </button>
