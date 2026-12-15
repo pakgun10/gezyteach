@@ -164,6 +164,69 @@ database GezyLogin (sebagai hash SHA-256) dan env VPS Teach.
    GezyLogin (di luar lingkup pilot ini — butuh endpoint pemicu +
    pencatatan di sisi GezyLogin).
 
+## Sinkronisasi otomatis (1.4.0)
+
+Sisi klien GezyTeach; logika menerapkan data sama persis dengan
+tombol manual di atas (jalur `startDirectorySync` yang sama).
+
+- **Ketukan webhook:** GezyLogin mengetuk
+  `POST /api/directory-sync/knock` setiap data master berubah.
+  Ketukan hanya sinyal — badan permintaan tidak dipakai sebagai data;
+  Teach lalu cek versi + tarik data dengan kredensial Directory-nya
+  sendiri di latar belakang dan membalas cepat **202**. Bila env
+  `GEZYLOGIN_WEBHOOK_SECRET` diisi, tanda tangan diverifikasi
+  (HMAC-SHA256 hex atas body mentah, header `X-Gezy-Signature`,
+  awalan `sha256=` diterima; salah/hilang → **401**). Format ini
+  asumsi kontrak bersama — format tanda tangan GezyLogin tidak
+  terdokumentasi di repo klien ini. Bila secret kosong, ketukan
+  diterima sebagai sinyal saja.
+- **Cek versi:** `GET /api/directory/version` → `{version, changed_at}`
+  dengan token `client_credentials` scope `directory:read`, timeout
+  ~5 detik. Versi pusat ≤ versi terakhir tersinkron → tidak sinkron
+  (kecuali paksa harian). Gagal cek = dicatat + dicoba lagi putaran
+  berikutnya, tanpa retry beruntun.
+- **Penjadwal:** cek saat aplikasi mulai sesudah ~45 detik, lalu tiap
+  15 menit pada menit **:07/:22/:37/:52 WIB** (geseran deterministik
+  khas GezyTeach), plus sinkronisasi paksa sekali sehari **01.00
+  WIB**. Env `GEZYLOGIN_AUTO_SYNC=0` mematikan penjadwal dan
+  penerapan ketukan.
+- **Coalesce + jeda:** maks satu proses cek/sinkron otomatis berjalan;
+  ketukan saat berjalan menandai cek ulang sesudah selesai; jeda
+  minimum antar sinkronisasi otomatis 30 detik.
+- **Gerbang awal:** otomatis hanya menerapkan sesudah pernah ada
+  sinkronisasi manual berhasil. Riwayat manual sebelum 1.4.0
+  dikenali dari `sync_runs` (mode `full`, status `selesai`, pemicu
+  pengguna) dan dipersistkan ke `directory_sync_state` (migrasi
+  `0014`), jadi instalasi yang sudah pernah sync manual tidak perlu
+  sync manual lagi sesudah deploy — otomatis akan sync sekali untuk
+  menetapkan versi terakhir tersinkron. Sebelum gerbang lolos:
+  status *menunggu sinkronisasi awal manual*, tidak menerapkan apa
+  pun, dan status `menunggu` dilaporkan ke pusat sekali per versi.
+- **Saklar Otomatis/Manual** di halaman Sinkronisasi admin (bawaan
+  Otomatis sesudah gerbang lolos). Mode Manual mematikan penerapan
+  dari penjadwal + ketukan; cek versi tetap mencatat versi yang
+  tersedia.
+- **Baris Gagal:** jumlah gagal per entitas / error per baris > 0 →
+  status `sebagian`, versi **tidak** dimajukan, dicoba lagi putaran
+  berikutnya. Keadaan (versi terakhir, cek terakhir, sinkron
+  terakhir, status, Baris Gagal, saklar, pesan) tersimpan di
+  `directory_sync_state` dan tampil di halaman Sinkronisasi.
+- **Laporan ke pusat:** `POST /api/directory/sync-status` dengan
+  token Directory yang sama, body `{version, status, failed_rows,
+  message, duration_ms, trigger}` (`trigger`: `ketukan` | `berkala`
+  | `harian` | `manual` | `mulai`; `status`: `berhasil` | `sebagian`
+  | `gagal` | `menunggu`). Best effort — gagal melapor tidak
+  menggagalkan sinkronisasi. Sinkronisasi manual penuh juga
+  dilaporkan (trigger `manual`) dan memajukan versi bila bersih.
+- **Yang hilang dari pusat tidak dihapus:** kelas/pengguna/siswa yang
+  tidak muncul lagi dibiarkan (pengguna/siswa nonaktif ditandai
+  nonaktif). Satu-satunya penghapusan sync adalah baris
+  `directory_teacher_assignments` periode berjalan yang sudah tidak
+  ada di pusat — tabel benih jadwal tanpa data berriwayat.
+
+Deploy 1.4.0: pull, `bun run db:migrate` (migrasi `0014`), restart.
+Env opsional: `GEZYLOGIN_WEBHOOK_SECRET`, `GEZYLOGIN_AUTO_SYNC=0`.
+
 ## Penggabungan siswa ganda
 
 Sync sungguhan pertama (12 Des 2026) membuat 226 siswa ganda karena
@@ -205,7 +268,9 @@ siswa semuanya "dilewati".
   berjalan; run macet >15 menit ditandai gagal). Panggilan Directory
   diambil paralel, batas 10. Dry-run masih sinkron di request admin —
   untuk data sebesar sekarang selesai dalam hitungan detik.
-- Tidak ada penjadwalan otomatis — sync hanya jalan saat admin
-  menekannya (webhook pemicu menyusul, Fase 2).
+- Penjadwalan otomatis ada sejak 1.4.0 (lihat bagian di atas);
+  sync tetap selalu penuh, jadi Baris Gagal yang menetap (mis. email
+  ganda yang belum dibersihkan) membuat versi tidak maju dan sync
+  penuh dicoba lagi tiap putaran sampai datanya dibersihkan.
 - `user_app_access` (tabel pemetaan pusat) belum dipakai sync —
   pemetaan dicatat di kolom `directory_*_id` lokal Teach.

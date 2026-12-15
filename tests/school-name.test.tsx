@@ -138,7 +138,7 @@ describe("fallback sebelum pernah berhasil", () => {
     // Footer bawaan persis, baris pertama, lalu nama · Versi aplikasi.
     expect(html).toMatch(
       new RegExp(
-        `<span class="block">${DEFAULT_FOOTER}</span>\\s*<span class="block">SMPN 1 Punggur · Versi 1\\.3\\.1</span>`,
+        `<span class="block">${DEFAULT_FOOTER}</span>\\s*<span class="block">SMPN 1 Punggur · Versi 1\\.4\\.0</span>`,
       ),
     );
     expect(html).not.toContain("GezyTeach Platform by Pak Gun");
@@ -192,7 +192,7 @@ describe("ambil nama pusat + cache persisten", () => {
     expect(html.split(CENTRAL_FOOTER).length - 1).toBeGreaterThanOrEqual(2);
     expect(html).toMatch(
       new RegExp(
-        `<span class="block">${CENTRAL_FOOTER}</span>\\s*<span class="block">${CENTRAL_NAME} · Versi 1\\.3\\.1</span>`,
+        `<span class="block">${CENTRAL_FOOTER}</span>\\s*<span class="block">${CENTRAL_NAME} · Versi 1\\.4\\.0</span>`,
       ),
     );
     expect(html).not.toContain(DEFAULT_FOOTER);
@@ -218,13 +218,13 @@ describe("ambil nama pusat + cache persisten", () => {
     ).toString();
     expect(studentHtml.split(CENTRAL_NAME).length - 1).toBeGreaterThanOrEqual(2);
     expect(studentHtml).toContain(CENTRAL_FOOTER);
-    expect(studentHtml).toContain("Versi 1.3.1");
+    expect(studentHtml).toContain("Versi 1.4.0");
 
     const { loginPage } = await import("../src/routes/auth");
     const loginHtml = await loginPage({}).toString();
     expect(loginHtml).toContain(CENTRAL_NAME);
     expect(loginHtml).toContain(CENTRAL_FOOTER);
-    expect(loginHtml).toContain("Versi 1.3.1");
+    expect(loginHtml).toContain("Versi 1.4.0");
 
     // Login siswa juga punya footer bersama yang sama.
     const { studentAuthRoutes } = await import("../src/routes/student-auth");
@@ -233,7 +233,7 @@ describe("ambil nama pusat + cache persisten", () => {
     ).text();
     expect(studentLoginHtml).toContain(CENTRAL_NAME);
     expect(studentLoginHtml).toContain(CENTRAL_FOOTER);
-    expect(studentLoginHtml).toContain("Versi 1.3.1");
+    expect(studentLoginHtml).toContain("Versi 1.4.0");
   });
 
   test("pusat gagal sesudah berhasil -> cache terakhir tetap tampil", async () => {

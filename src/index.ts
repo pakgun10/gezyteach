@@ -11,6 +11,7 @@ import { attendanceReportRoutes } from "./routes/attendance-report.tsx";
 import { attendanceRecapRoutes } from "./routes/attendance-recap.tsx";
 import { authRoutes } from "./routes/auth.tsx";
 import { dashboardRoutes } from "./routes/dashboard.tsx";
+import { directoryKnockRoutes } from "./routes/directory-auto-sync";
 import { directorySyncRoutes } from "./routes/directory-sync.tsx";
 import { journalRoutes } from "./routes/journal.tsx";
 import { journalReportRoutes } from "./routes/journal-report.tsx";
@@ -24,6 +25,7 @@ import { studentAuthRoutes } from "./routes/student-auth.tsx";
 import { studentPortalRoutes } from "./routes/student-portal.tsx";
 import { studentsRoutes } from "./routes/students.tsx";
 import { ssoRoutes } from "./routes/sso.tsx";
+import { startAutoSyncScheduler } from "./services/directory-auto-sync.service";
 import {
   ensureSchoolNameLoaded,
   refreshSchoolNameInBackground,
@@ -62,6 +64,18 @@ app.route("/", ssoRoutes);
 // melayani sesi guru DAN siswa, jadi pemeriksaan sesinya sendiri
 // (tanpa sesi -> 401, bukan redirect login guru).
 app.route("/", appSwitcherRoutes);
+
+// Penerima ketukan webhook GezyLogin juga sebelum requireAuth /api/*:
+// pemanggilnya server GezyLogin (tanpa sesi Teach); keamanannya dari
+// tanda tangan HMAC bila GEZYLOGIN_WEBHOOK_SECRET diisi, dan ketukan
+// hanya sinyal — data tetap ditarik dengan kredensial klien sendiri.
+app.route("/", directoryKnockRoutes);
+
+// Penjadwal sinkronisasi otomatis data master (1.4.0): cek versi saat
+// mulai + berkala 15 menit + paksa harian 01.00 WIB, semua di latar
+// belakang. Mati bila GEZYLOGIN_AUTO_SYNC=0; gerbang awal + saklar
+// Otomatis/Manual ada di service-nya.
+startAutoSyncScheduler();
 
 app.use("/app/*", requireAuth);
 app.use("/api/*", requireAuth);

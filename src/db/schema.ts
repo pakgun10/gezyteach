@@ -471,6 +471,48 @@ export const syncRuns = sqliteTable("sync_runs", {
   ...timestamps,
 });
 
+/**
+ * Keadaan sinkronisasi otomatis data master GezyLogin (1.4.0), satu
+ * baris tunggal id=1. Otomatis hanya menerapkan sesudah pernah ada
+ * sinkronisasi manual berhasil: `initialManualSyncAt` diisi dari
+ * riwayat sync_runs manual (mode 'full', status 'selesai', pemicu
+ * pengguna) atau saat sinkronisasi manual selesai sesudah 1.4.0.
+ * `lastSyncedVersion` hanya dimajukan bila Baris Gagal = 0; status
+ * 'sebagian'/'gagal' tidak memajukannya supaya dicoba lagi putaran
+ * berikutnya. `waitingReportedVersion` mencegah laporan status
+ * 'menunggu' yang sama dikirim berulang ke pusat.
+ */
+export const directorySyncState = sqliteTable("directory_sync_state", {
+  id: integer("id").primaryKey(),
+  /** Saklar admin: true = Otomatis (bawaan), false = Manual. */
+  autoEnabled: integer("auto_enabled", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  /** Versi pusat terakhir yang berhasil diterapkan penuh. */
+  lastSyncedVersion: integer("last_synced_version"),
+  /** Versi pusat terakhir yang diketahui dari cek versi. */
+  centralVersion: integer("central_version"),
+  /** changed_at pusat terakhir yang diketahui (teks apa adanya). */
+  centralChangedAt: text("central_changed_at"),
+  /** Waktu cek versi terakhir (epoch ms). */
+  lastCheckedAt: integer("last_checked_at"),
+  /** Waktu sinkronisasi (manual/otomatis) terakhir selesai (epoch ms). */
+  lastSyncAt: integer("last_sync_at"),
+  /** 'menunggu' | 'berhasil' | 'sebagian' | 'gagal'. */
+  lastStatus: text("last_status").notNull().default("menunggu"),
+  /** Jumlah Baris Gagal sinkronisasi terakhir. */
+  failedRows: integer("failed_rows").notNull().default(0),
+  /** Pesan terakhir untuk admin (tanpa rahasia). */
+  lastMessage: text("last_message"),
+  /** Pemicu terakhir: 'ketukan' | 'berkala' | 'harian' | 'manual' | 'mulai'. */
+  lastTrigger: text("last_trigger"),
+  /** Gerbang awal: waktu sinkronisasi manual berhasil pertama diketahui. */
+  initialManualSyncAt: integer("initial_manual_sync_at"),
+  /** Versi pusat yang sudah dilaporkan 'menunggu' ke pusat. */
+  waitingReportedVersion: integer("waiting_reported_version"),
+  ...timestamps,
+});
+
 // ---------------------------------------------------------------------------
 // Relasi (dipakai oleh Drizzle query API, mis. db.query.classes.findMany({ with }))
 // ---------------------------------------------------------------------------
